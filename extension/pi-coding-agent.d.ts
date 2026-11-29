@@ -7,13 +7,19 @@ declare module '@oh-my-pi/pi-coding-agent' {
   export type ToolContent = { type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string };
   export type ToolResult<TDetails> = { content: ToolContent[]; details?: TDetails; isError?: boolean };
 
+  /** The slice of the host's per-call context the extension uses. */
+  export interface ExtensionContext {
+    hasUI: boolean;
+    ui: { confirm(title: string, message: string, options?: { timeout?: number; signal?: AbortSignal }): Promise<boolean> };
+  }
+
   export interface ToolDefinition<TParams extends z.ZodType, TDetails = unknown> {
     name: string;
     label: string;
     description: string;
     parameters: TParams;
     loadMode?: 'essential' | 'discoverable';
-    execute(toolCallId: string, params: z.infer<TParams>, signal: AbortSignal | undefined): Promise<ToolResult<TDetails>>;
+    execute(toolCallId: string, params: z.infer<TParams>, signal: AbortSignal | undefined, onUpdate?: unknown, ctx?: ExtensionContext): Promise<ToolResult<TDetails>>;
   }
 
   export interface ExtensionAPI {

@@ -207,18 +207,25 @@ export type ApprovalDeps = {
   platform?: NodeJS.Platform;
   /** The tab's BiDi transport and context, for `browser`. */
   page?: { bidi: ApprovalTransport; contextId?: string };
+  /** The prompt of the agent host running the tool (oh-my-pi's own dialog), for `host`. */
+  host?: Approver;
   /** Replaces the approver list entirely (tests). */
   approvers?: Approver[];
 };
 
-/** The approvers `approval.method` names, in order; `auto` is the command (if configured), then the desktop prompt. */
+/**
+ * The approvers `approval.method` names, in order. `auto` is the command (if configured), then the agent host's own
+ * prompt (when the tool runs inside one with a UI, such as oh-my-pi, so remote clients like Tern see it), then the
+ * desktop prompt.
+ */
 export function approversFor(config: ApprovalConfig, deps: ApprovalDeps = {}): Approver[] {
   if (deps.approvers) return deps.approvers;
   const run = deps.run ?? runProgram;
   const platform = deps.platform ?? process.platform;
   const build = (method: ApprovalMethod): Approver[] => {
     switch (method) {
-      case 'auto': return [...(config.command ? [commandApprover(config.command, run)] : []), notifySendApprover(run, platform), osascriptApprover(run, platform), powershellApprover(run, platform)];
+      case 'auto': return [...(config.command ? [commandApprover(config.command, run)] : []), ...(deps.host ? [deps.host] : []), notifySendApprover(run, platform), osascriptApprover(run, platform), powershellApprover(run, platform)];
+      case 'host': return deps.host ? [deps.host] : [];
       case 'notify-send': return [notifySendApprover(run, platform)];
       case 'osascript': return [osascriptApprover(run, platform)];
       case 'powershell': return [powershellApprover(run, platform)];

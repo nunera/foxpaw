@@ -1,5 +1,6 @@
 import type { ToolFeature } from '../core.ts';
 import type { Host } from '../../audit/log.ts';
+import type { Approver } from '../../trust/approve.ts';
 import { auditFeature } from './audit.ts';
 import { policyFeature } from './policy.ts';
 import { secretsFeature } from './secrets.ts';
@@ -11,7 +12,12 @@ import { pauseFeature } from './pause.ts';
 import { leasesFeature } from './leases.ts';
 import { spacesFeature } from './spaces.ts';
 
-export type FeatureOptions = { /** Which program runs the tool, for the audit log. */ host?: Host };
+export type FeatureOptions = {
+  /** Which program runs the tool, for the audit log. */
+  host?: Host;
+  /** The host's own approval prompt (policy `approval.method` "host", and first in "auto" after a command). */
+  hostApprover?: Approver;
+};
 
 /**
  * Features every host (oh-my-pi, MCP) runs, in order. `before` hooks run top to bottom, so refusals (policy, pause,
@@ -29,7 +35,7 @@ export function defaultFeatures(options: FeatureOptions = {}): ToolFeature[] {
     //    call secret mode refuses never prompts the user first.
     secretsFeature(),
     // 4. policy (trust): refuses or asks before anything reaches the page.
-    policyFeature(),
+    policyFeature(options.hostApprover ? { approval: { host: options.hostApprover } } : {}),
     // 5. spaces (human loop): `open` puts this session's tabs in a container of their own, when enabled.
     spacesFeature(),
     // 6. snapshot, marks, downloads (agent UX): token-cheap reading, numbered screenshots, tracked downloads.

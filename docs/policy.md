@@ -61,7 +61,8 @@ foxpaw policy show
 
 `approval.method` is one method or a list, tried in order; the first one available asks.
 
-- `auto` (default): `approval.command` if set, then the desktop prompt for your system.
+- `auto` (default): `approval.command` if set, then the agent host's own prompt, then the desktop prompt for your system.
+- `host`: the agent host's own dialog. Inside oh-my-pi that is omp's confirm prompt, which shows in the terminal and in remote clients such as Tern, so you can approve from another device. Subagents and headless runs have no UI, so `auto` falls through to the desktop prompt there. MCP hosts have no such prompt yet.
 - `notify-send`: a Linux notification with Approve and Deny buttons. Needs libnotify 0.7.9 or newer and a notification server that supports actions (GNOME, KDE, mako, dunst, swaync).
 - `osascript`: a macOS dialog.
 - `powershell`: a Windows message box.

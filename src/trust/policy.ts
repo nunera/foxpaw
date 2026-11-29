@@ -12,7 +12,7 @@ export type Decision = 'allow' | 'ask' | 'deny';
 export type ActionClass = 'read' | 'write' | 'irreversible';
 export type ClassRules = Record<ActionClass, Decision>;
 export type SiteRule = { match: string; read?: Decision; write?: Decision; irreversible?: Decision };
-export type ApprovalMethod = 'auto' | 'notify-send' | 'osascript' | 'powershell' | 'command' | 'browser';
+export type ApprovalMethod = 'auto' | 'host' | 'notify-send' | 'osascript' | 'powershell' | 'command' | 'browser';
 export type ApprovalConfig = { method: ApprovalMethod[]; command?: string[]; timeoutMs: number };
 export type Policy = { default: ClassRules; sites: SiteRule[]; approval: ApprovalConfig };
 export type LoadedPolicy = { ok: true; policy: Policy } | { ok: false; reason: string };
@@ -53,7 +53,7 @@ function matches(matcher: Matcher, url: URL): boolean {
 }
 
 const decision = z.enum(['allow', 'ask', 'deny']);
-const method = z.enum(['auto', 'notify-send', 'osascript', 'powershell', 'command', 'browser']);
+const method = z.enum(['auto', 'host', 'notify-send', 'osascript', 'powershell', 'command', 'browser']);
 const classRules = { read: decision.optional(), write: decision.optional(), irreversible: decision.optional() };
 const policySchema = z.object({
   default: z.object(classRules).strict().optional(),

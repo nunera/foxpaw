@@ -64,6 +64,18 @@ test('auto tries the configured command first, then the desktop prompt for the p
   expect(result.reason).toContain('notify-send');
 });
 
+test('auto asks the agent host\'s own prompt before the desktop one, and falls back when the host has no UI', async () => {
+  let hasUI = true;
+  const host = { name: 'omp', available: async () => hasUI, ask: async () => true };
+  expect(approversFor(approval({ command: ['true'] }), { platform: 'linux', host }).map((approver) => approver.name)).toEqual(['command', 'omp', 'notify-send', 'osascript', 'powershell']);
+  const desktop: string[] = [];
+  const run: Runner = async (command, args) => { desktop.push(command); return { code: 0, stdout: args.includes('--version') ? '0.8.3' : 'deny', stderr: '' }; };
+  expect(await requestApproval(request, approval({}), { run, platform: 'linux', host })).toMatchObject({ approved: true, approver: 'omp' });
+  expect(desktop).toEqual([]);
+  hasUI = false;
+  expect(await requestApproval(request, approval({}), { run, platform: 'linux', host })).toMatchObject({ approved: false, approver: 'notify-send' });
+});
+
 /** A broker-backed transport: records commands and broker requests in order; the overlay answers when told to. */
 function fakeBroker() {
   const log: string[] = [];
