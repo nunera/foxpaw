@@ -139,6 +139,8 @@ export function allowedEverywhere(policy: Policy, actionClass: ActionClass): boo
 
 export const stricter = (a: Ruling, b: Ruling): Ruling => SEVERITY[b.decision] > SEVERITY[a.decision] ? b : a;
 
+// Longest text still treated as a control's label for RISKY_WORDS.
+const MAX_LABEL = 60;
 // Word-boundary, case-insensitive: "Pay" and "Place order" match; "Payment" and "Checkbox" don't.
 export const RISKY_WORDS = /\b(pay|purchase|buy|order|checkout|delete|remove|send|submit|confirm|transfer|publish|post|sign|unsubscribe)\b/i;
 // The words that keep their weight even on a sign-in form ("Sign in", "Submit", "Confirm" are how people log in).
@@ -181,8 +183,10 @@ export function classifyElement(facts: TargetDescription | undefined, trigger: '
   if ((facts.tag === 'input' && (type === 'submit' || type === 'image')) || (facts.tag === 'button' && facts.form && (type === undefined || type === 'submit'))) {
     return { actionClass: 'irreversible', why: 'submit control' };
   }
+  // Only label-sized text counts: a button says "Pay now", while a paragraph or an editor full of prose will
+  // contain "order" or "post" somewhere and mean nothing by it.
   for (const label of [facts.name, facts.text]) {
-    const word = label ? RISKY_WORDS.exec(label)?.[1] : undefined;
+    const word = label && label.length <= MAX_LABEL ? RISKY_WORDS.exec(label)?.[1] : undefined;
     if (word) return { actionClass: 'irreversible', why: `${JSON.stringify(label!.slice(0, 60))} matches "${word.toLowerCase()}"` };
   }
   if (facts.form?.method === 'post') return { actionClass: 'irreversible', why: 'inside a form with method=post' };

@@ -6,7 +6,7 @@ foxpaw sorts every `zen_browser` call into one of three classes and decides per 
 |---|---|
 | read | `tabs`, `inspect`, `query`, `table`, `form_schema`, `field_state`, `screenshot`, `events`, waits, `assert`, `hover`, `scroll`, `activate` |
 | write | `navigate`, `open`, `reload`, `history`, `close`, `fill`, `type`, `select`, `check`, `upload`, `drag`, `fill_secret`, `evaluate`, clicks on ordinary elements, signing in (see below), and actions added by other features |
-| irreversible | `submit_form`, batch `commit` steps, and `click`, `double_click`, `pointer` up, or `press` Enter (also `type` text with a newline) on a submit control, on an element whose accessible name or text contains one of the words pay, purchase, buy, order, checkout, delete, remove, send, submit, confirm, transfer, publish, post, sign, unsubscribe (whole words, any case), or on any element inside a `<form method="post">`. Accepting a dialog whose message contains one of those words is irreversible too. |
+| irreversible | `submit_form`, batch `commit` steps, and `click`, `double_click`, `pointer` up, or `press` Enter (also `type` text with a newline) on a submit control, on an element whose accessible name or text is label-sized (60 characters or less) and contains one of the words pay, purchase, buy, order, checkout, delete, remove, send, submit, confirm, transfer, publish, post, sign, unsubscribe (whole words, any case), or on any element inside a `<form method="post">`. Accepting a dialog whose message contains one of those words is irreversible too. |
 
 `press` Enter with no target goes to whatever has focus, so it counts as irreversible. A `batch` takes the class of its most severe step.
 

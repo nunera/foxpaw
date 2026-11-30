@@ -42,6 +42,14 @@ test('a command that outlives the timeout is killed and denied', async () => {
   expect(Date.now() - started).toBeLessThan(3000);
 });
 
+test('the prompt clips long element text to one short line', () => {
+  const text = promptText({ ...request, target: { tag: 'div', role: null, name: null, text: `Line one\n${'word '.repeat(400)}`, selector: '#x' } });
+  const target = text.split('\n').find((line) => line.startsWith('Target:'))!;
+  expect(target.length).toBeLessThan(100);
+  expect(target).toContain('Line one word');
+  expect(text.length).toBeLessThan(600);
+});
+
 test('notify-send is used only from libnotify 0.7.9 and approves only on the approve action', async () => {
   const runner = (version: string, answer: string): Runner => async (_command, args) => args[0] === '--version' ? { code: 0, stdout: `notify-send ${version}\n`, stderr: '' } : { code: 0, stdout: `${answer}\n`, stderr: '' };
   expect(await notifySendApprover(runner('0.7.8', 'approve'), 'linux').available()).toBe(false);

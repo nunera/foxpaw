@@ -47,18 +47,26 @@ export const runProgram: Runner = (command, args, options = {}) => {
   return promise;
 };
 
-/** The human-readable prompt every approver shows. */
+/** One line of at most `max` characters, for prompts that must fit on a phone screen. */
+const clip = (text: string, max = 80) => {
+  const line = text.replace(/\s+/g, ' ').trim();
+  return line.length > max ? `${line.slice(0, max - 1)}…` : line;
+};
+
+/** The human-readable prompt every approver shows. Element text and URLs are clipped so the prompt stays short. */
 export function promptText(request: ApprovalRequest): string {
   const target = request.target;
-  const label = target ? [target.role ?? target.tag, target.name ? JSON.stringify(target.name) : undefined, target.text && target.text !== target.name ? `"${target.text}"` : undefined].filter(Boolean).join(' ') : undefined;
+  const name = target?.name ? clip(target.name) : undefined;
+  const text = target?.text ? clip(target.text) : undefined;
+  const label = target ? [target.role ?? target.tag, name ? JSON.stringify(name) : undefined, text && text !== name ? `"${text}"` : undefined].filter(Boolean).join(' ') : undefined;
   return [
     `An agent wants to run ${request.action} (${request.class}).`,
     `Site: ${request.site}`,
-    ...(request.tabId ? [`Tab: ${request.tabId}${request.url ? ` ${request.url}` : ''}`] : []),
-    ...(request.frames ?? []).map((frame) => `Inside iframe: ${frame}`),
+    ...(request.tabId ? [`Tab: ${request.tabId}${request.url ? ` ${clip(request.url, 120)}` : ''}`] : []),
+    ...(request.frames ?? []).map((frame) => `Inside iframe: ${clip(frame, 120)}`),
     ...(label ? [`Target: ${label}`] : []),
-    ...(request.form ? [`Form: ${request.form.method.toUpperCase()} ${request.form.action}`] : []),
-    `Why asked: ${request.reason}`,
+    ...(request.form ? [`Form: ${request.form.method.toUpperCase()} ${clip(request.form.action, 120)}`] : []),
+    `Why asked: ${clip(request.reason, 160)}`,
   ].join('\n');
 }
 

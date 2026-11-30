@@ -116,6 +116,8 @@ test('classifies clicks by the element: submit controls, risky words, POST forms
   // Word boundaries: "Payment options" and "Postcode" are not "pay" or "post".
   expect(classifyElement(element({ tag: 'a', role: 'link', name: 'Payment options' }), 'click').actionClass).toBe('write');
   expect(classifyElement(element({ tag: 'input', type: 'text', role: 'textbox', name: 'Postcode' }), 'click').actionClass).toBe('write');
+  // A paragraph or an editor full of prose isn't a label, whatever words it contains.
+  expect(classifyElement(element({ tag: 'div', role: 'textbox', name: null, text: `${'Sonar works in open water. '.repeat(4)}We place an order and post results.` }), 'click').actionClass).toBe('write');
   expect(classifyElement(element({ tag: 'input', type: 'text', role: 'textbox', name: 'Card', form: { action: 'https://shop.example/pay', method: 'post' } }), 'enter').actionClass).toBe('irreversible');
   expect(classifyElement(undefined, 'enter').actionClass).toBe('irreversible');
 });
