@@ -1,6 +1,6 @@
 {
   "name": "@nunera/foxpaw",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "Let an AI agent use a Firefox (or other Gecko browser) that's signed in to your accounts, safely: per-site policy, approval prompts, secrets the model never sees, audit log. MCP server and CLI.",
   "keywords": ["mcp", "mcp-server", "firefox", "gecko", "webdriver-bidi", "browser-automation", "ai-agent", "claude-code", "zen-browser", "librewolf"],
   "homepage": "https://github.com/nunera/foxpaw#readme",
