@@ -7,3 +7,4 @@ result
 result-*
 *.tgz
 __pycache__/
+!docs/assets/demo-poster.png

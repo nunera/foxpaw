@@ -1,19 +1,22 @@
 #!/usr/bin/env bun
 /**
- * Records the README demo: docs/assets/demo.gif and docs/assets/demo.mp4.
+ * Records the README demo: docs/assets/demo.mp4, demo.gif and the still demo-poster.png.
  *
- * A real, headed Firefox runs inside a headless sway (nothing touches your screen or session), next to a terminal
- * following `foxpaw log --follow`. A scripted "agent" calls the real foxpaw tool in-process against the bench fixture
- * sites; a "human" answers the in-tab approval prompt with a real pointer click and presses Ctrl+Alt+P through a
- * virtual keyboard. wf-recorder captures the compositor output, ffmpeg burns in captions and makes the GIF.
+ * A real, headed Firefox (dark theme) runs inside a headless sway (nothing touches your screen or session), next to a
+ * foot terminal following `foxpaw log --follow`, both as padded cards on a dark canvas. A scripted "agent" calls the
+ * real foxpaw tool in-process against a styled demo storefront (scripts/demo/site.ts) that forwards to the bench
+ * fixtures; a "human" answers the in-tab approval prompt with a real pointer click and presses Ctrl+Alt+P through a
+ * virtual keyboard. wf-recorder captures the compositor output; scripts/demo/compose.ts adds the card frame, captions,
+ * intro and outro (SVG rasterised by rsvg-convert) and encodes the MP4 and GIF with ffmpeg.
  *
- *   nix shell nixpkgs#sway nixpkgs#wf-recorder nixpkgs#foot nixpkgs#python3 nixpkgs#grim nixpkgs#ffmpeg nixpkgs#firefox \
- *     -c env FOXPAW_DEMO_FONT="$(nix build --no-link --print-out-paths nixpkgs#dejavu_fonts)/share/fonts/truetype/DejaVuSans-Bold.ttf" \
+ *   nix shell nixpkgs#sway nixpkgs#wf-recorder nixpkgs#foot nixpkgs#python3 nixpkgs#grim nixpkgs#ffmpeg nixpkgs#firefox nixpkgs#librsvg \
+ *     -c env FOXPAW_DEMO_FONTS="$(nix build --no-link --print-out-paths nixpkgs#inter)/share/fonts:$(nix build --no-link --print-out-paths nixpkgs#jetbrains-mono)/share/fonts" \
  *     bun scripts/demo/record.ts [--out docs/assets]
  *
- * Tools come from PATH, or from SWAY, SWAYMSG, WF_RECORDER, FOOT, PYTHON3, GRIM, FFMPEG, FIREFOX_BIDI_BROWSER;
- * the caption font from FOXPAW_DEMO_FONT (a .ttf), else `fc-match`. Everything runs on random loopback ports in a temp
- * directory (HOME, XDG_*, FOXPAW_CONFIG, browser profile): the ports 9222 and 9223 and your own browser are never used.
+ * Tools come from PATH, or from SWAY, SWAYMSG, WF_RECORDER, FOOT, PYTHON3, GRIM, FFMPEG, RSVG_CONVERT, FIREFOX_BIDI_BROWSER;
+ * FOXPAW_DEMO_FONTS is a colon-separated list of font directories (Inter for captions and pages, JetBrains Mono for the
+ * terminal); without it the system fonts are used. Everything runs on random loopback ports in a temp directory (HOME,
+ * XDG_*, FOXPAW_CONFIG, browser profile): the ports 9222 and 9223 and your own browser are never used.
  */
 import { type ChildProcess, spawn, spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
@@ -25,6 +28,8 @@ import { z } from 'zod';
 import { createBenchEnv } from '../../bench/env.ts';
 import { LOGIN, startFixtures } from '../../bench/fixtures/server.ts';
 import { findBrowser, launchBrowser } from '../../src/launch.ts';
+import { compose } from './compose.ts';
+import { startDemoSite } from './site.ts';
 import { startKeyboard } from './virtual-keyboard.ts';
 import { holdVirtualPointer, type VirtualPointer } from './virtual-pointer.ts';
 
@@ -32,11 +37,13 @@ const REPO = fileURLToPath(new URL('../..', import.meta.url));
 const { values: args } = parseArgs({ options: { out: { type: 'string' } } });
 const outDir = resolve(args.out ?? join(REPO, 'docs/assets'));
 
-const WIDTH = 1600;
-const HEIGHT = 900;
-const CAPTION_HEIGHT = 56;           // bottom strip the captions are burned into; sway leaves it empty
-const LOG_PANE_WIDTH = 540;
-const ZOOM = '1.25';                  // Firefox page and UI scale, so text survives the GIF's downscale
+const WIDTH = 1920;
+const HEIGHT = 1080;
+const FPS = 24;
+const GAP = 28;                       // padding around and between the cards
+const CAPTION_AREA = 124;             // empty strip below the cards, where the caption pill is composited
+const LOG_PANE_WIDTH = 640;
+const ZOOM = '1.5';                   // Firefox page and UI scale, so text survives the GIF's downscale
 const FIREFOX_APP_ID = 'firefox';
 const LOG_APP_ID = 'foxpaw-demo-log';
 
@@ -62,18 +69,10 @@ const WF_RECORDER = tool('wf-recorder', 'WF_RECORDER');
 const FOOT = tool('foot', 'FOOT');
 const PYTHON = tool('python3', 'PYTHON3');
 const GRIM = tool('grim', 'GRIM');
+const RSVG = tool('rsvg-convert', 'RSVG_CONVERT');
 const FFMPEG = tool('ffmpeg', 'FFMPEG');
 const BROWSER = findBrowser();
 if (!BROWSER) { console.error('Missing Firefox: put firefox on PATH or set FIREFOX_BIDI_BROWSER.'); process.exit(2); }
-function findFont(): string {
-  const configured = process.env.FOXPAW_DEMO_FONT;
-  if (configured && existsSync(configured)) return configured;
-  const matched = spawnSync('fc-match', ['-f', '%{file}', 'DejaVu Sans:bold'], { encoding: 'utf8' });
-  if (matched.status === 0 && matched.stdout && existsSync(matched.stdout)) return matched.stdout;
-  console.error('No caption font: set FOXPAW_DEMO_FONT to a .ttf file (the nix shell line at the top of this file does).');
-  process.exit(2);
-}
-const FONT = findFont();
 
 // ---- cleanup -------------------------------------------------------------------------------------------------------
 
@@ -117,7 +116,17 @@ for (const variable of ['FIREFOX_BIDI_URL', 'FIREFOX_BIDI_BROKER_URL'] as const)
 // The nested session: no trace of the parent's display or desktop.
 const clean: Record<string, string | undefined> = { ...process.env };
 for (const name of ['WAYLAND_DISPLAY', 'DISPLAY', 'NIRI_SOCKET', 'SWAYSOCK', 'I3SOCK', 'DBUS_SESSION_BUS_ADDRESS', 'XDG_SESSION_ID', 'XDG_CURRENT_DESKTOP']) delete clean[name];
-const baseEnv: Record<string, string | undefined> = { ...clean, ...bench.vars, HOME: home };
+// Fonts: the system ones plus the demo's (Inter, JetBrains Mono). Firefox, foot and rsvg-convert all read this file.
+const fontsConf = join(root, 'fonts.conf');
+writeFileSync(fontsConf, `<?xml version="1.0"?>
+<!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
+<fontconfig>
+<include ignore_missing="yes">/etc/fonts/fonts.conf</include>
+${(process.env.FOXPAW_DEMO_FONTS ?? '').split(':').filter(Boolean).map((dir) => `<dir>${dir}</dir>`).join('\n')}
+<cachedir>${join(root, 'fontcache')}</cachedir>
+</fontconfig>
+`);
+const baseEnv: Record<string, string | undefined> = { ...clean, ...bench.vars, HOME: home, FONTCONFIG_FILE: fontsConf };
 Object.assign(process.env, bench.vars, { HOME: home });
 
 const log = (name: string) => join(root, `${name}.log`);
@@ -144,8 +153,12 @@ const swayConfig = join(root, 'sway.conf');
 writeFileSync(swayConfig, [
   'default_border none',
   'default_floating_border none',
-  `output HEADLESS-1 resolution ${WIDTH}x${HEIGHT} bg #0f1419 solid_color`,
-  `gaps bottom ${CAPTION_HEIGHT}`,
+  `output HEADLESS-1 resolution ${WIDTH}x${HEIGHT} bg #0d1117 solid_color`,
+  `gaps inner ${GAP / 2}`,
+  `gaps top ${GAP / 2}`,
+  `gaps left ${GAP / 2}`,
+  `gaps right ${GAP / 2}`,
+  `gaps bottom ${CAPTION_AREA - GAP / 2}`,
   'focus_follows_mouse no',
   'mouse_warping none',
   'seat * hide_cursor 4000',
@@ -179,10 +192,18 @@ const windows = (): TreeNode[] => {
 
 const fixtures = await startFixtures();
 cleanups.push(() => fixtures.close());
-const site = fixtures.origins.a;
+const demoSite = await startDemoSite(fixtures.origins.a);
+cleanups.push(() => demoSite.close());
+const site = demoSite.origin;
 
 // The throwaway profile (bench/env.ts wrote its prefs): scaled up, quiet, offline-friendly.
 const extraPrefs: Record<string, string | number | boolean> = {
+  'ui.systemUsesDarkTheme': 1,
+  'browser.theme.content-theme': 0,
+  'browser.theme.toolbar-theme': 0,
+  'layout.css.prefers-color-scheme.content-override': 0,
+  'extensions.activeThemeID': 'firefox-compact-dark@mozilla.org',
+  'devtools.theme': 'dark',
   'layout.css.devPixelsPerPx': ZOOM,
   'browser.startup.homepage': 'about:blank',
   'browser.startup.page': 0,
@@ -251,20 +272,41 @@ for (const name of existsSync(auditDir) ? readdirSync(auditDir).filter((file) =>
 
 // ---- terminal pane -------------------------------------------------------------------------------------------------
 
-// The terminal shows each audit entry as it is written; awk only drops the columns that do not fit the pane.
-const compact = `{ rest = ""; for (i = 6; i <= NF; i++) rest = rest " " $i; gsub(/, → [^ ]+/, "", rest); gsub(/http:\\/\\/127\\.0\\.0\\.1:[0-9]+/, "", rest); printf "%s  %-9s%s\\n", $1, $4, rest; fflush() }`;
-const logCommand = `printf '\\033[1;36m$ foxpaw log --follow\\033[0m\\n'; '${process.execPath}' '${join(REPO, 'src/cli.ts')}' log --follow | awk '${compact}'`;
+// The terminal shows each audit entry as it is written; awk drops the columns that do not fit the pane and colours
+// the lines that matter (the approval-gated payment, refusals, pauses) orange.
+const LOG_COLUMNS = 54;
+const logFormat = join(root, 'log-format.awk');
+writeFileSync(logFormat, String.raw`$1 == "TIME" {
+  printf "\033[38;2;110;118;129mTIME      ACTION   TARGET\033[0m\n"
+  fflush()
+  next
+}
+{
+  rest = ""
+  for (i = 6; i <= NF; i++) rest = rest " " $i
+  gsub(/, → [^ ]+/, "", rest)
+  gsub(/http:\/\/127\.0\.0\.1:[0-9]+/, "", rest)
+  room = cols - 12 - 8
+  if (length(rest) > room) rest = substr(rest, 1, room - 1) "…"
+  hot = (rest ~ /refused|paused|Pay/)
+  tint = hot ? "\033[38;2;255;113;57m" : "\033[38;2;145;152;161m"
+  printf "\033[38;2;110;118;129m%s\033[0m  \033[1;38;2;240;246;252m%-8s\033[0m%s%s\033[0m\n", $1, $4, tint, rest
+  fflush()
+}
+`);
+const logCommand = `printf '\\033[1;38;2;255;113;57m$\\033[0m \\033[1;38;2;240;246;252mfoxpaw log --follow\\033[0m\\n\\n'; '${process.execPath}' '${join(REPO, 'src/cli.ts')}' log --follow | awk -v cols=${LOG_COLUMNS} -f '${logFormat}'`;
 spawnGroup(FOOT, [
   '--app-id', LOG_APP_ID, '--title', 'foxpaw log',
-  '-o', 'main.font=DejaVu Sans Mono:size=11', '-o', 'main.pad=12x10', '-o', 'colors-dark.background=0f1419', '-o', 'colors-dark.foreground=d6deeb',
-  '-o', 'colors-dark.cursor=0f1419 d6deeb',
+  '-o', 'main.font=JetBrains Mono:size=13', '-o', 'main.pad=26x24', '-o', 'csd.preferred=none',
+  '-o', 'colors-dark.background=0d1117', '-o', 'colors-dark.foreground=f0f6fc', '-o', 'colors-dark.cursor=0d1117 ff7139',
+  '-o', 'cursor.style=beam',
   'sh', '-c', logCommand,
 ], guiEnv, log('foot'));
 await until('the terminal window', () => windows().some((window) => window.app_id === LOG_APP_ID));
 swaymsg(`[app_id="${LOG_APP_ID}"]`, 'resize', 'set', 'width', String(LOG_PANE_WIDTH), 'px');
 swaymsg(`[app_id="${LOG_APP_ID}"]`, 'focus');
 swaymsg('focus', 'left');
-swaymsg('seat', 'seat0', 'cursor', 'set', String(WIDTH - 40), String(HEIGHT - CAPTION_HEIGHT - 20));
+swaymsg('seat', 'seat0', 'cursor', 'set', String(WIDTH - 60), String(HEIGHT - CAPTION_AREA - 60));
 await until('Firefox to be focused and laid out', () => windows().some((window) => window.app_id?.toLowerCase().includes(FIREFOX_APP_ID) && window.focused && window.rect.width > 0));
 await call({ action: 'navigate', tabId, url: `${site}/account`, waitFor: '#who' });
 await sleep(1500);
@@ -273,7 +315,7 @@ await sleep(1500);
 
 const hotkey = () => keyboard.send('chord ctrl+alt+p');
 const typeText = (text: string) => keyboard.send(`text ${text}`);
-let cursor = { x: WIDTH - 40, y: HEIGHT - CAPTION_HEIGHT - 20 };
+let cursor = { x: WIDTH - 60, y: HEIGHT - CAPTION_AREA - 60 };
 async function movePointer(x: number, y: number, steps = 14): Promise<void> {
   const from = cursor;
   for (let step = 1; step <= steps; step++) {
@@ -312,8 +354,10 @@ function findApproveButton(): { x: number; y: number } | undefined {
 
 // ---- recording -----------------------------------------------------------------------------------------------------
 
+// The cards' rectangles, for the frame drawn around them in post.
+const cardRects = windows().filter((window) => window.rect.width > 0).map((window) => window.rect);
 const rawVideo = join(root, 'raw.mkv');
-const recorder = spawnGroup(WF_RECORDER, ['-o', 'HEADLESS-1', '-r', '15', '-c', 'libx264', '-p', 'preset=ultrafast', '-p', 'crf=14', '-f', rawVideo], guiEnv, log('wf-recorder'));
+const recorder = spawnGroup(WF_RECORDER, ['-o', 'HEADLESS-1', '-r', String(FPS), '-c', 'libx264', '-p', 'preset=ultrafast', '-p', 'crf=14', '-f', rawVideo], guiEnv, log('wf-recorder'));
 // wf-recorder prints its output description right before the first frame; the file itself stays empty until later.
 await until('the recording to start', () => existsSync(log('wf-recorder')) && readFileSync(log('wf-recorder'), 'utf8').includes('Output #0'), 15_000, 10);
 const t0 = performance.now();
@@ -323,39 +367,42 @@ const caption = (text: string) => { captions.push({ at: now(), text }); console.
 const step = async (params: Record<string, unknown>, pauseMs = 1000): Promise<Details> => { await sleep(pauseMs); return await call({ tabId, ...params }); };
 
 let approved = false;
+let askedAt = 0;
 try {
   // 1. Signed in; the agent fills the checkout.
-  caption('Firefox, signed in. The agent works through foxpaw.');
-  await sleep(4500);
+  caption('Your browser, already signed in');
+  await sleep(3200);
+  caption('The agent fills in the checkout');
   await step({ action: 'navigate', url: `${site}/checkout`, waitFor: '#name' }, 0);
   await step({ action: 'fill', selector: '#name', value: 'Ada Lovelace' }, 1400);
   await step({ action: 'fill', selector: '#address', value: '12 Analytical Way' }, 1400);
   await step({ action: 'click', role: 'button', name: 'Continue to shipping', waitFor: '#shipping' }, 1400);
   await step({ action: 'select', selector: '#shipping', value: 'express' }, 1400);
   await step({ action: 'click', role: 'button', name: 'Continue to review', waitFor: '#pay' }, 1400);
-  await sleep(2000);
+  await sleep(1800);
 
   // 2. Pay is irreversible: the in-tab prompt, answered with a real click.
   const paying = call({ action: 'click', tabId, role: 'button', name: 'Pay $42.00', timeoutMs: 30_000 });
   paying.catch(() => undefined);
   const button = await until('the approval prompt', () => findApproveButton(), 15_000, 250);
-  caption('Irreversible: foxpaw asks you first');
-  await sleep(3500);
+  caption('Paying is irreversible, so foxpaw asks first');
+  askedAt = now();
+  await sleep(3800);
   await movePointer(button.x, button.y);
   await sleep(700);
   click();
   await paying;
   approved = true;
   await until('the order', () => fixtures.state.orders.length === 1, 5000);
-  caption('Approved by you, then the order goes through');
-  await sleep(3500);
+  caption('You approve, then the order goes through');
+  await sleep(3200);
 
   // 3. Another page; the human takes over with Ctrl+Alt+P, clicks and types, hands back.
   await step({ action: 'navigate', url: `${site}/spa`, waitFor: '#list li' }, 0);
   const { context } = await agent.runtime.target('evaluate', tabId);
   const field = await agent.runtime.browser.evaluateValue(context.id, `(() => { const box = document.getElementById('filter').getBoundingClientRect(); return { x: box.x + box.width / 2, y: box.y + box.height / 2, innerWidth, innerHeight, dpr: devicePixelRatio }; })()`) as { x: number; y: number; innerWidth: number; innerHeight: number; dpr: number };
-  await sleep(2000);
-  caption('Ctrl+Alt+P: you take over');
+  await sleep(1800);
+  caption('Ctrl+Alt+P: take over at any time');
   await hotkey();
   await sleep(2000);
   let fillDone = false;
@@ -371,17 +418,13 @@ try {
   click();
   await sleep(600);
   await typeText('io');
-  await sleep(2500);
+  await sleep(2300);
   if (fillDone) throw new Error('The agent was not paused by Ctrl+Alt+P');
-  caption('Press it again: the agent carries on');
+  caption('Press it again and the agent carries on');
   await sleep(1200);
   await hotkey();
   await filling;
-  await sleep(3500);
-
-  // End card.
-  caption('foxpaw — github.com/nunera/foxpaw');
-  await sleep(4000);
+  await sleep(3200);
 } finally {
   captions.push({ at: now(), text: '' });
 }
@@ -391,30 +434,20 @@ if (!approved) throw new Error('The approval was never given');
 
 // ---- encode --------------------------------------------------------------------------------------------------------
 
-const ffmpeg = (...argv: string[]) => {
-  const done = spawnSync(FFMPEG, ['-hide_banner', '-loglevel', 'error', '-y', ...argv], { encoding: 'utf8' });
-  if (done.status !== 0) throw new Error(`ffmpeg ${argv.join(' ')}\n${done.stderr}`);
-};
-const drawtext = captions.flatMap((entry, index) => {
-  if (!entry.text) return [];
-  const end = captions[index + 1]?.at ?? duration;
-  const file = join(root, `caption-${index}.txt`);
-  writeFileSync(file, entry.text);
-  return [`drawtext=fontfile=${FONT}:textfile=${file}:fontsize=30:fontcolor=white:x=(w-text_w)/2:y=${HEIGHT - CAPTION_HEIGHT}+(${CAPTION_HEIGHT}-text_h)/2:enable='between(t,${entry.at.toFixed(2)},${end.toFixed(2)})'`];
-});
-const captioned = [`drawbox=x=0:y=${HEIGHT - CAPTION_HEIGHT}:w=${WIDTH}:h=${CAPTION_HEIGHT}:color=0x0f1419:t=fill`, ...drawtext].join(',');
 mkdirSync(outDir, { recursive: true });
 const mp4 = join(outDir, 'demo.mp4');
 const gif = join(outDir, 'demo.gif');
-ffmpeg('-i', rawVideo, '-t', duration.toFixed(2), '-vf', captioned, '-c:v', 'libx264', '-preset', 'slow', '-crf', '26', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', '-an', mp4);
-
-const MAX_GIF_BYTES = 8 * 1024 * 1024;
-for (const [fps, width] of [[12, 960], [10, 960], [10, 880], [8, 800]] as const) {
-  ffmpeg('-i', mp4, '-vf', `fps=${fps},scale=${width}:-1:flags=lanczos,split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle`, '-loop', '0', gif);
-  const size = statSync(gif).size;
-  console.error(`gif ${fps} fps, ${width} px: ${(size / 1e6).toFixed(2)} MB`);
-  if (size <= MAX_GIF_BYTES) break;
-}
-console.error(`wrote ${gif} (${(statSync(gif).size / 1e6).toFixed(2)} MB) and ${mp4} (${(statSync(mp4).size / 1e6).toFixed(2)} MB), ${duration.toFixed(1)} s`);
+const poster = join(outDir, 'demo-poster.png');
+compose({
+  tools: { rsvg: RSVG, ffmpeg: FFMPEG, env: baseEnv as NodeJS.ProcessEnv },
+  dir: root, width: WIDTH, height: HEIGHT, fps: FPS, rawVideo, duration,
+  cards: cardRects, captions, captionCenter: { x: WIDTH / 2, y: (Math.max(...cardRects.map((card) => card.y + card.height)) + HEIGHT) / 2 },
+  logo: join(REPO, 'docs/assets/logo-dark.svg'),
+  tagline: 'Your agent, in your real browser. You keep the final say.',
+  outroLine: 'github.com/nunera/foxpaw',
+  mp4, gif, poster, posterAt: askedAt + 1.6, maxGifBytes: 6 * 1024 * 1024,
+});
+for (const file of [gif, mp4, poster]) console.error(`${file}: ${(statSync(file).size / 1e6).toFixed(2)} MB`);
+console.error(`${duration.toFixed(1)} s of capture`);
 await cleanup();
 process.exit(0);
