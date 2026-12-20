@@ -70,6 +70,8 @@ This writes `"preset": "yolo"`: every class is allowed on every site, so nothing
 
 Policy is the only thing YOLO turns off. Secrets still fill only on the origins you list for them and stay out of results, the audit log still records every action, and Ctrl+Alt+P still pauses the agent. To go back, run `foxpaw policy init --force` for the default (irreversible actions ask), or `--strict`.
 
+So it's never on by accident, every start says so: `foxpaw mcp` prints a warning to stderr, and oh-my-pi shows it as a notification when a session starts. Any policy whose default lets irreversible actions run unasked gets the warning, whether `--yolo` wrote it or you did.
+
 ## Configuration
 
 The `policy` key in foxpaw's config file (`~/.config/foxpaw/config.json`; `FOXPAW_CONFIG` overrides):

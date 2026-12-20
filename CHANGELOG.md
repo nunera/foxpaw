@@ -2,6 +2,12 @@
 
 All notable changes to foxpaw. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and foxpaw uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Before 1.0, a minor version (0.x.0) may break things and says how in its notes; patch versions (0.x.y) don't.
 
+## [Unreleased]
+
+### Added
+
+- A YOLO policy (irreversible actions allowed by default, from `--yolo` or written by hand) is announced every time the tool starts: `foxpaw mcp` prints a warning to stderr, and oh-my-pi shows it as a notification at session start (stderr when there is no UI).
+
 ## [0.6.1] - 2026-12-20
 
 ### Added

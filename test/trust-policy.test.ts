@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { classifyCall, classifyElement, decide, loadPolicy, parsePolicy } from '../src/trust/policy.ts';
+import { classifyCall, classifyElement, decide, loadPolicy, parsePolicy, yoloWarning } from '../src/trust/policy.ts';
 import { policyFeature } from '../src/tool/features/policy.ts';
 import type { ToolRuntime } from '../src/tool/core.ts';
 import { call, configFile, element, fakeApprover, fakeRuntime, policyOf, refusalOf } from './policy-fakes.ts';
@@ -210,4 +210,14 @@ test('the yolo preset lets everything through without asking or holding page loa
   const bank = configFile({ policy: { preset: 'yolo', sites: [{ match: 'bank.example', write: 'ask', irreversible: 'ask' }] } });
   const denied = await refusalOf(policyFeature({ env: bank, approval: { approvers: [fakeApprover(false)] } }).before!(call({ action: 'click', tabId: 'tab_1', selector: '#pay' }), fakeRuntime({ url: 'https://bank.example/', facts: element({ name: 'Send', text: 'Send' }) }).runtime));
   expect(denied.policy).toMatchObject({ decision: 'ask', site: 'https://bank.example' });
+});
+
+test('a host warns at startup when irreversible actions run without asking, and only then', () => {
+  expect(yoloWarning(configFile({ policy: { preset: 'yolo' } }))).toContain('without asking on every site');
+  expect(yoloWarning(configFile({ policy: { preset: 'yolo', sites: [{ match: 'mybank.example', write: 'ask', irreversible: 'ask' }] } }))).toContain('every site except mybank.example');
+  // Written by hand instead of with --yolo: the same risk, the same warning.
+  expect(yoloWarning(configFile({ policy: { default: { irreversible: 'allow' } } }))).toBeDefined();
+  for (const quiet of [{}, { policy: { preset: 'strict' } }, { policy: { preset: 'closed' } }, { policy: { default: { irreversible: 'allow' }, preset: 'yolo', sites: 'broken' } }]) {
+    expect(yoloWarning(configFile(quiet))).toBeUndefined();
+  }
 });

@@ -152,6 +152,19 @@ export function allowedEverywhere(policy: Policy, actionClass: ActionClass): boo
   return policy.default[actionClass] === 'allow' && policy.sites.every((site) => site[actionClass] === undefined || site[actionClass] === 'allow');
 }
 
+/**
+ * What a host prints when it starts the tool under a policy that lets irreversible actions run without asking by
+ * default (`--yolo`, or the same written by hand), or undefined. The policy is read on every call; this is only the
+ * reminder at startup.
+ */
+export function yoloWarning(env: Environment = process.env): string | undefined {
+  const loaded = loadPolicy(env);
+  if (!loaded.ok || loaded.policy.default.irreversible !== 'allow') return undefined;
+  const careful = loaded.policy.sites.filter((site) => site.irreversible !== undefined && site.irreversible !== 'allow').map((site) => site.match);
+  const where = careful.length ? `every site except ${careful.join(', ')}` : 'every site';
+  return `foxpaw: YOLO policy. Paying, deleting, sending, and uploading run without asking on ${where}. Secrets, the audit log, and Ctrl+Alt+P still work. To be asked again: foxpaw policy init --force (${settingsPath(env)})`;
+}
+
 export const stricter = (a: Ruling, b: Ruling): Ruling => SEVERITY[b.decision] > SEVERITY[a.decision] ? b : a;
 
 // Longest text still treated as a control's label for RISKY_WORDS.

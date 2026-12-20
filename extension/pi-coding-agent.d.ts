@@ -10,7 +10,10 @@ declare module '@oh-my-pi/pi-coding-agent' {
   /** The slice of the host's per-call context the extension uses. */
   export interface ExtensionContext {
     hasUI: boolean;
-    ui: { confirm(title: string, message: string, options?: { timeout?: number; signal?: AbortSignal }): Promise<boolean> };
+    ui: {
+      confirm(title: string, message: string, options?: { timeout?: number; signal?: AbortSignal }): Promise<boolean>;
+      notify(message: string, type?: 'info' | 'warning' | 'error'): void;
+    };
   }
 
   export interface ToolDefinition<TParams extends z.ZodType, TDetails = unknown> {
@@ -26,5 +29,6 @@ declare module '@oh-my-pi/pi-coding-agent' {
     zod: typeof z;
     registerTool<TParams extends z.ZodType, TDetails = unknown>(tool: ToolDefinition<TParams, TDetails>): void;
     on(event: 'session_shutdown', handler: () => Promise<void> | void): void;
+    on(event: 'session_start', handler: (event: unknown, ctx: ExtensionContext) => Promise<void> | void): void;
   }
 }

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { newToken } from '../token.ts';
 import { createBrowserTool } from '../tool/core.ts';
+import { yoloWarning } from '../trust/policy.ts';
 import { defaultFeatures } from '../tool/features/index.ts';
 import { MCP_HTTP_PORT, mcpTokenPath, removeMcpToken, saveMcpToken, serveHttp } from './http.ts';
 import { createMcpServer } from './server.ts';
@@ -26,6 +27,8 @@ export async function runMcp(args: string[]): Promise<void> {
 
   const tool = createBrowserTool(z, { features: defaultFeatures({ host: 'mcp' }) });
   const server = createMcpServer(tool);
+  const warning = yoloWarning();
+  if (warning) console.error(warning);
   let stopping: Promise<void> | undefined;
 
   if (!http) {
