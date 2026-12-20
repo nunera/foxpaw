@@ -42,7 +42,7 @@ claude mcp add --scope user foxpaw -- npx -y @nunera/foxpaw mcp
 **Any other agent**: paste this into it, and it sets itself up (Codex, Cursor, VS Code, Gemini CLI, opencode, Windsurf, Zed, Cline, Goose, Kiro, Amp, Claude Desktop, and anything else that speaks MCP):
 
 ```text
-Set up the foxpaw browser tool for yourself: follow https://raw.githubusercontent.com/nunera/foxpaw/v0.6.1/docs/agent-setup.md
+Set up the foxpaw browser tool for yourself: follow https://raw.githubusercontent.com/nunera/foxpaw/v0.6.2/docs/agent-setup.md
 ```
 
 The link points at a release tag, not `main`, so the instructions an agent follows can't change under you after you've read them.
