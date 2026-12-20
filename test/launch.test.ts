@@ -2,8 +2,8 @@ import { afterEach, expect, test } from 'bun:test';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { installAutoconfig } from '../src/autoconfig.ts';
-import { findBrowser, launchBrowser, profileLockOwner, ProfileInUseError } from '../src/launch.ts';
+import { installAutoconfig, uninstallAutoconfig } from '../src/autoconfig.ts';
+import { findBrowser, launchBrowser, profileLockOwner, ProfileInUseError, snapOf } from '../src/launch.ts';
 
 const started: number[] = [];
 afterEach(() => { for (const pid of started.splice(0)) { try { process.kill(pid); } catch { /* already gone */ } } });
@@ -94,4 +94,24 @@ test('installs the AutoConfig into a browser directory, but not over another Aut
   writeFileSync(join(managed, 'defaults', 'pref', 'autoconfig.js'), 'pref("general.config.filename", "mozilla.cfg");\n');
   expect(() => installAutoconfig(managed)).toThrow('already names an AutoConfig file');
   expect(existsSync(join(managed, 'foxpaw.cfg'))).toBe(false);
+});
+
+test('uninstall removes exactly the AutoConfig files it installed', () => {
+  const app = mkdtempSync(join(tmpdir(), 'foxpaw-app-'));
+  mkdirSync(join(app, 'defaults', 'pref'), { recursive: true });
+  writeFileSync(join(app, 'defaults', 'pref', 'channel-prefs.js'), 'pref("app.update.channel", "release");\n');
+  installAutoconfig(app);
+  expect(uninstallAutoconfig(app)).toEqual([join(app, 'defaults', 'pref', 'foxpaw-autoconfig.js'), join(app, 'foxpaw.cfg')]);
+  expect(existsSync(join(app, 'defaults', 'pref', 'channel-prefs.js'))).toBe(true);
+  expect(uninstallAutoconfig(app)).toEqual([]);
+});
+
+test('recognizes a snap browser, directly or through a launcher script', () => {
+  expect(snapOf('/snap/bin/firefox')).toBe('firefox');
+  const dir = mkdtempSync(join(tmpdir(), 'foxpaw-snap-'));
+  // Ubuntu's /usr/bin/firefox once it moved to the snap.
+  writeFileSync(join(dir, 'firefox'), '#!/bin/sh\nexec /snap/bin/firefox "$@"\n');
+  expect(snapOf(join(dir, 'firefox'))).toBe('firefox');
+  writeFileSync(join(dir, 'zen'), '#!/bin/sh\nexec /opt/zen/zen "$@"\n');
+  expect(snapOf(join(dir, 'zen'))).toBeUndefined();
 });

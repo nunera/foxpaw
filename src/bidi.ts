@@ -32,7 +32,7 @@ const unsupportedErrors = new Set(['unknown command', 'unsupported operation', '
 /** Nothing accepted a WebSocket connection at the Remote Agent endpoint: no browser with remote control is running. */
 export class BrowserUnavailableError extends Error {
   constructor(readonly url: string) {
-    super(`No browser is listening for WebDriver BiDi at ${url}. Start one with \`foxpaw launch\` (the zen_browser tool: action "launch"): its own profile, next to your everyday browser. To use your everyday profile instead, quit the browser, then start it with --remote-debugging-port=${new URL(url).port || '9222'}; starting it with the flag while it is still open only opens a window and ignores the flag.`);
+    super(`No browser is listening for WebDriver BiDi at ${url}. Start one with \`foxpaw launch\` (the foxpaw tool: action "launch"): its own profile, next to your everyday browser. To use your everyday profile instead, quit the browser, then start it with --remote-debugging-port=${new URL(url).port || '9222'}; starting it with the flag while it is still open only opens a window and ignores the flag.`);
     this.name = 'BrowserUnavailableError';
   }
 }

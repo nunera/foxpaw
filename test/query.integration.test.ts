@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { z } from 'zod';
 
 const runIntegration = process.env.FIREFOX_BIDI_INTEGRATION === '1';
-const extensionPath = process.env.ZEN_BROWSER_EXTENSION ?? new URL('../extension/zen-browser.ts', import.meta.url).pathname;
+const extensionPath = process.env.FOXPAW_EXTENSION ?? new URL('../extension/foxpaw.ts', import.meta.url).pathname;
 
 type Tab = { tabId: string };
 type Result = { details: { tabs?: Tab[]; tab?: Tab; elements?: unknown[] } };

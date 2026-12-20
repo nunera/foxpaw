@@ -46,8 +46,10 @@ function specificity(matcher: Matcher): number {
   return matcher.suffix.split('.').length;
 }
 function matches(matcher: Matcher, url: URL): boolean {
-  if (matcher.kind === 'origin') return url.origin === matcher.origin;
-  const host = url.hostname.toLowerCase();
+  // A trailing dot names the same host ("bank.example." is bank.example to DNS and to the browser), so it can't be
+  // a way around a rule.
+  const host = url.hostname.toLowerCase().replace(/\.$/, '');
+  if (matcher.kind === 'origin') return url.origin !== 'null' && `${url.protocol}//${host}${url.port ? `:${url.port}` : ''}` === matcher.origin;
   if (matcher.kind === 'host') return host === matcher.host;
   return host.endsWith(`.${matcher.suffix}`);
 }
@@ -145,18 +147,37 @@ const MAX_LABEL = 60;
 export const RISKY_WORDS = /\b(pay|purchase|buy|order|checkout|delete|remove|send|submit|confirm|transfer|publish|post|sign|unsubscribe)\b/i;
 // The words that keep their weight even on a sign-in form ("Sign in", "Submit", "Confirm" are how people log in).
 const SIGN_IN_RISKY_WORDS = /\b(pay|purchase|buy|order|checkout|delete|remove|send|transfer|publish|unsubscribe)\b/i;
-const READ_ACTIONS: Record<string, true> = { tabs: true, inspect: true, form_schema: true, field_state: true, query: true, table: true, events: true, wait_event: true, wait_for: true, wait_for_change: true, wait_url: true, assert: true, assert_many: true, screenshot: true, hover: true, scroll: true, activate: true };
+const READ_ACTIONS: Record<string, true> = { tabs: true, inspect: true, form_schema: true, field_state: true, query: true, table: true, events: true, wait_event: true, wait_for: true, wait_for_change: true, wait_url: true, assert: true, assert_many: true, screenshot: true, hover: true, scroll: true, activate: true, snapshot: true, downloads: true, wait_download: true };
 // `evaluate` is a write like `fill`, not irreversible: agents use it constantly to read pages, and asking on every
-// call trains people to click Approve blindly. Sites that need more care set `write: "ask"`. Pages with a filled
-// secret refuse it outright (secrets.md).
-// The class depends on the element, the key, or the open dialog.
-const ELEMENT_ACTIONS: Record<string, true> = { click: true, double_click: true, press: true, type: true, pointer: true, batch: true, dialog: true, submit_form: true };
+// call trains people to click Approve blindly. Sites that need more care set `write: "ask"`. Page script can do
+// anything a click can, so a site that denies irreversible actions denies `evaluate` too (`scripted` below); pages
+// with a filled secret refuse it outright (secrets.md).
+// The class depends on the element, the key, the open dialog, or the destination.
+const ELEMENT_ACTIONS: Record<string, true> = { click: true, double_click: true, press: true, type: true, pointer: true, batch: true, dialog: true, submit_form: true, navigate: true, open: true, evaluate: true };
+// `upload` hands a local file to the page, whose script can send it anywhere the moment it arrives.
+const IRREVERSIBLE_ACTIONS: Record<string, true> = { upload: true };
 
 /** Every class an action could end up in; actions not listed (including other features' actions) are writes. */
 export function possibleClasses(action: string): ActionClass[] {
   if (READ_ACTIONS[action]) return ['read'];
+  if (IRREVERSIBLE_ACTIONS[action]) return ['irreversible'];
   if (ELEMENT_ACTIONS[action]) return ['write', 'irreversible'];
   return ['write'];
+}
+
+const INTERNAL_SCHEMES: Record<string, true> = { 'file:': true, 'about:': true, 'chrome:': true, 'resource:': true, 'view-source:': true, 'jar:': true, 'moz-extension:': true };
+const EMPTY_PAGES: Record<string, true> = { 'about:blank': true, 'about:newtab': true, 'about:home': true };
+/**
+ * Why opening this URL reaches past the web, or undefined. Local files and the browser's own pages (about:logins
+ * lists saved passwords, about:config and about:preferences change the browser) have no site a rule could name.
+ */
+export function pastTheWeb(url: string): string | undefined {
+  let parsed: URL;
+  try { parsed = new URL(url); } catch { return undefined; }
+  if (!INTERNAL_SCHEMES[parsed.protocol]) return undefined;
+  if (parsed.protocol === 'file:') return 'opens a local file, which the agent could then read and send to any site';
+  const page = `${parsed.protocol}${parsed.pathname}`.toLowerCase();
+  return EMPTY_PAGES[page] ? undefined : `opens the browser's own page ${page}`;
 }
 
 export type Classification = { actionClass: ActionClass; why: string };
@@ -206,6 +227,8 @@ export type ClassifiedCall = Classification & {
   tabId?: string;
   contextId?: string;
   target?: TargetDescription;
+  /** Runs page script (evaluate, a javascript: URL): held to the site's irreversible rule too where that is deny. */
+  scripted?: true;
 };
 
 /**
@@ -240,13 +263,21 @@ export async function classifyCall(call: ActionCall, runtime: ToolRuntime): Prom
     const facts = named(target) ? await runtime.describe(context, tabId, target) : undefined;
     return { ...classifyElement(facts, trigger), ...(facts ? { target: facts } : {}) };
   };
-  const classified = (classification: Classification & { target?: TargetDescription }): ClassifiedCall => ({
+  const classified = (classification: Classification & { target?: TargetDescription; scripted?: true }): ClassifiedCall => ({
     action, tabId, contextId: context.id, ...classification, urls: [...urls, ...frames], ...(frames.size ? { frames: [...frames] } : {}),
   });
+  if (action === 'navigate' || action === 'open') {
+    const url = destination[0]?.trim();
+    if (url && /^javascript:/i.test(url)) return classified({ actionClass: 'write', why: 'a javascript: URL runs page script, like evaluate', scripted: true });
+    const reason = url ? pastTheWeb(url) : undefined;
+    return classified(reason ? { actionClass: 'irreversible', why: reason } : { actionClass: 'write', why: action });
+  }
+  if (action === 'evaluate') return classified({ actionClass: 'write', why: 'evaluate runs page script', scripted: true });
   if (static_.length === 1) {
     if (ELEMENT_TARGETED[action]) await locate(params);
     if (action === 'assert_many') for (const check of params.properties ?? []) await locate(check);
-    return classified({ actionClass: static_[0]!, why: static_[0] === 'irreversible' ? `${action} is always irreversible` : action });
+    const why = action === 'upload' ? 'upload hands a local file to the page, whose script can send it anywhere' : action;
+    return classified({ actionClass: static_[0]!, why });
   }
   if (action === 'click' || action === 'double_click') return classified(await element(params, 'click'));
   // Submitting a form is irreversible, except signing in.

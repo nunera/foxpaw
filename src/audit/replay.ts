@@ -8,7 +8,7 @@ import { auditDir, isRedacted, readEntries, type AuditEntry, type AuditTarget } 
 
 /**
  * Record & replay. `record` turns one audit session's successful page-changing actions into a script (version 1);
- * `replay` runs it through a full zen_browser tool, so policy and audit apply exactly as they do for an agent.
+ * `replay` runs it through a full foxpaw tool, so policy and audit apply exactly as they do for an agent.
  */
 export type ScriptLocator = { role: string; name: string } | { css: string };
 /** An element by durable locator: role+name when it had both, else its CSS selector; `frameUrl` for iframes. */

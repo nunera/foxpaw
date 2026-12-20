@@ -1,7 +1,10 @@
 {
   "name": "@nunera/foxpaw",
-  "version": "0.3.6",
-  "description": "Let an AI agent use a Zen or Firefox that's signed in to your accounts, safely: per-site policy, secrets the model never sees, audit log, MCP and oh-my-pi.",
+  "version": "0.4.0",
+  "description": "Let an AI agent use a Firefox (or other Gecko browser) that's signed in to your accounts, safely: per-site policy, approval prompts, secrets the model never sees, audit log. MCP server and CLI.",
+  "keywords": ["mcp", "mcp-server", "firefox", "gecko", "webdriver-bidi", "browser-automation", "ai-agent", "claude-code", "zen-browser", "librewolf"],
+  "homepage": "https://github.com/nunera/foxpaw#readme",
+  "bugs": "https://github.com/nunera/foxpaw/issues",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -17,11 +20,11 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
-    "./extension": "./extension/zen-browser.ts"
+    "./extension": "./extension/foxpaw.ts"
   },
   "files": ["dist", "!dist/bin", "src", "extension", "autoconfig"],
   "omp": {
-    "extensions": ["extension/zen-browser.ts"]
+    "extensions": ["extension/foxpaw.ts"]
   },
   "engines": {
     "node": ">=22",

@@ -1,6 +1,6 @@
-# `zen_browser` tool reference
+# `foxpaw` tool reference
 
-The oh-my-pi tool in `extension/zen-browser.ts` takes one `action` per call. This page covers what each action does and the behavior that isn't obvious from the parameter schema.
+The `foxpaw` tool (served over MCP by `foxpaw mcp`, and natively in oh-my-pi by `extension/foxpaw.ts`) takes one `action` per call. This page covers what each action does and the behavior that isn't obvious from the parameter schema.
 
 ## Targeting
 
@@ -42,7 +42,7 @@ Dialogs are tracked from the first tool call of the session; one that was alread
 | `form_schema` | Lists the visible fields in the page (or under `root`) with label, kind, value, required/disabled, select options, and the submit control. Hidden inputs, passwords, and token/session/auth-looking fields are left out. |
 | `field_state` | Current state of one field, including whether something is covering it. |
 | `evaluate` | Runs `expression` in the page. A single expression is wrapped in an `async` arrow so non-native promises (Zone.js on Angular, for example) are awaited; statement sequences run as written. `timeoutMs` can go up to one hour. If the expression opens a dialog, the response reports `openPrompt` instead of a value. |
-| `screenshot` | Returns the PNG inline. `format: "path"` (default) also writes it to `output` or `/tmp/zen-bidi-<timestamp>.png`; `format: "base64"` skips the file. `fullPage: true` captures the whole document. With an element target, it crops to that element in document coordinates, so it works inside frames and shadow roots without scrolling. |
+| `screenshot` | Returns the PNG inline. `format: "path"` (default) also writes it to `output` or `<tmpdir>/foxpaw-<timestamp>.png`; `format: "base64"` skips the file. `fullPage: true` captures the whole document. With an element target, it crops to that element in document coordinates, so it works inside frames and shadow roots without scrolling. |
 
 ### Navigation and tabs
 
@@ -108,7 +108,7 @@ Selector and text waits search every frame of the tab, cross-origin iframes incl
 
 Event buffers are redacted (see the README) and live only in memory.
 
-If the browser lacks user-context support, `open` with `isolation: "test"` fails with `Feature unavailable in this Zen/Firefox build: browserUserContexts`.
+If the browser lacks user-context support, `open` with `isolation: "test"` fails with `Feature unavailable in this browser build: browserUserContexts`.
 
 ### Snapshots, marks, and downloads
 

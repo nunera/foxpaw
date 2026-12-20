@@ -4,15 +4,16 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { brokerSessionUrl, firefoxBidiBrokerUrl, firefoxBidiUrl } from './config.ts';
 import { BrokerBidiClient, ensureBroker } from './broker-client.ts';
-import { ZenBrowser } from './browser.ts';
-import { AUTOCONFIG, installAutoconfig } from './autoconfig.ts';
-import { browserAppDir, defaultProfileDir, findBrowser, isListening, launchBrowser, profileLockOwner, type LaunchOptions } from './launch.ts';
+import { GeckoBrowser } from './browser.ts';
+import { AUTOCONFIG, installAutoconfig, uninstallAutoconfig } from './autoconfig.ts';
+import { browserAppDir, defaultProfileDir, findBrowser, isListening, launchBrowser, managedProfileDir, profileLockOwner, type LaunchOptions } from './launch.ts';
 import { runBroker } from './broker.ts';
 import { runMcp } from './mcp/run.ts';
 import { policyCommand, secretsCommand } from './trust/commands.ts';
 import { logCommand } from './audit/log.ts';
 import { recordCommand, replayCommand } from './audit/replay.ts';
 import { humanLoopStatus, leasesCommand, pauseCommand, resumeCommand } from './human/commands.ts';
+import packageJson from '../package.json' with { type: 'json' };
 
 /**
  * Setup and service commands. Each takes the arguments after its name. Features add theirs here (one entry each);
@@ -42,12 +43,13 @@ const COMMANDS: Record<string, (args: string[]) => Promise<void>> = {
   resume: resumeCommand,
   leases: leasesCommand,
   help: async () => console.log(usage()),
+  version: async () => console.log(packageJson.version),
 };
 
 const [command = 'help', ...args] = process.argv.slice(2);
 
 try {
-  const run = COMMANDS[command === '--help' || command === '-h' ? 'help' : command];
+  const run = COMMANDS[command === '--help' || command === '-h' ? 'help' : command === '--version' || command === '-v' ? 'version' : command];
   if (run) await run(args);
   else await page(command, args);
 } catch (error) {
@@ -73,7 +75,7 @@ async function status() {
   const bidi = new URL(firefoxBidiUrl());
   const broker = new URL(firefoxBidiBrokerUrl());
   const browser = findBrowser();
-  const profile = process.env.FIREFOX_BIDI_PROFILE ?? defaultProfileDir();
+  const profile = process.env.FIREFOX_BIDI_PROFILE ?? (browser ? managedProfileDir(browser) : defaultProfileDir());
   const appDir = browser ? browserAppDir(browser) : undefined;
   return {
     browser: browser ?? null,
@@ -91,16 +93,18 @@ async function status() {
 function autoconfig(rest: string[]): void {
   const [sub, dir] = rest;
   if (sub === 'print') { process.stdout.write(AUTOCONFIG.cfg); return; }
-  if (sub !== 'install') throw new Error('Usage: foxpaw autoconfig install [browser-install-dir] | foxpaw autoconfig print');
+  if (sub !== 'install' && sub !== 'uninstall') throw new Error('Usage: foxpaw autoconfig install|uninstall [browser-install-dir] | foxpaw autoconfig print');
   const browser = findBrowser();
   const appDir = dir ?? (browser ? browserAppDir(browser) : undefined);
   if (!appDir) throw new Error(`Can't find the install directory (the one with omni.ja) of ${browser ?? 'any browser'}; pass it. On Nix, use the flake's lib.withRemoteControl instead (see README).`);
-  for (const file of installAutoconfig(appDir)) console.log(file);
+  if (sub === 'install') { for (const file of installAutoconfig(appDir)) console.log(file); return; }
+  const removed = uninstallAutoconfig(appDir);
+  console.log(removed.length ? removed.map((file) => `removed ${file}`).join('\n') : `No foxpaw AutoConfig in ${appDir}.`);
 }
 
 async function page(name: string, rest: string[]): Promise<void> {
   // Through the broker, so the CLI shares the browser's one session with agents and programs instead of competing.
-  const browser = new ZenBrowser(new BrokerBidiClient());
+  const browser = new GeckoBrowser(new BrokerBidiClient());
   const target = async () => (await browser.target(rest[0]!)).id;
   try {
     switch (name) {
@@ -152,7 +156,7 @@ function usage(): string {
 
 Setup:
   launch [--dynamic] [--headless] [--browser PATH] [--profile DIR]
-                      Start a Zen or Firefox foxpaw can drive, next to your everyday browser.
+                      Start a Firefox (or other Gecko browser) foxpaw can drive, next to your everyday browser.
                       Default profile: ${defaultProfileDir()}. --dynamic starts remote control
                       from inside the browser (needs the AutoConfig), so pages don't see navigator.webdriver.
   ensure [--launch ...] [--json]
@@ -162,11 +166,13 @@ Setup:
                       --launch also starts the browser (takes launch's options).
   broker              Run the broker in the foreground.
   mcp [--http [--port N]]
-                      Serve the zen_browser tool to MCP hosts over stdio, or Streamable HTTP on
+                      Serve the foxpaw tool to MCP hosts over stdio, or Streamable HTTP on
                       127.0.0.1 (default port 9224) with a bearer token. See docs/mcp.md.
   status              Show the browser, profile, remote-control port, and broker.
-  autoconfig install [dir] | autoconfig print
-                      Copy the AutoConfig that --dynamic needs into the browser's install directory.
+  version             Print foxpaw's version (also --version).
+  autoconfig install [dir] | autoconfig uninstall [dir] | autoconfig print
+                      Copy the AutoConfig that --dynamic needs into the browser's install directory,
+                      or remove it again. See docs/remote-agent.md.
 
 Trust (see docs/policy.md, docs/secrets.md):
   policy show | policy check <url> <action>

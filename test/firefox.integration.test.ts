@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { BidiClient } from '../src/bidi.ts';
-import { ZenBrowser } from '../src/browser.ts';
+import { GeckoBrowser } from '../src/browser.ts';
 import { documentFrame, semanticSnapshot, type ElementIdentity } from '../src/locator.ts';
 
 const runIntegration = process.env.FIREFOX_BIDI_INTEGRATION === '1';
@@ -9,7 +9,7 @@ const fixture = `data:text/html,${encodeURIComponent(`<!doctype html><main aria-
 // Deliberately opt-in: it needs a fresh local Firefox-family BiDi session.
 test.skipIf(!runIntegration)('drives semantic, frame, lifecycle, stale-node, and screenshot paths', async () => {
   const client = new BidiClient(process.env.FIREFOX_BIDI_URL ?? 'ws://127.0.0.1:9222/session');
-  const browser = new ZenBrowser(client);
+  const browser = new GeckoBrowser(client);
   let context: string | undefined;
   try {
     const reference = (await browser.contexts())[0];
@@ -68,7 +68,7 @@ test.skipIf(!runIntegration)('drives semantic, frame, lifecycle, stale-node, and
 
 test.skipIf(!runIntegration)('probes user contexts read-only and opens an isolated tab', async () => {
   const client = new BidiClient(process.env.FIREFOX_BIDI_URL ?? 'ws://127.0.0.1:9222/session');
-  const browser = new ZenBrowser(client);
+  const browser = new GeckoBrowser(client);
   let context: string | undefined;
   let userContext: string | undefined;
   try {
@@ -91,7 +91,7 @@ test.skipIf(!runIntegration)('probes user contexts read-only and opens an isolat
 
 test.skipIf(!runIntegration)('keeps inspected no-ID form controls bound to their own nodes across sequential fills', async () => {
   const client = new BidiClient(process.env.FIREFOX_BIDI_URL ?? 'ws://127.0.0.1:9222/session');
-  const browser = new ZenBrowser(client);
+  const browser = new GeckoBrowser(client);
   let userContext: string | undefined;
   try {
     const reference = (await browser.contexts())[0]!;
@@ -121,7 +121,7 @@ test.skipIf(!runIntegration)('keeps inspected no-ID form controls bound to their
 
 test.skipIf(!runIntegration)('handles hostile form controls without bypassing native interaction', async () => {
   const client = new BidiClient(process.env.FIREFOX_BIDI_URL ?? 'ws://127.0.0.1:9222/session');
-  const browser = new ZenBrowser(client);
+  const browser = new GeckoBrowser(client);
   let context: string | undefined;
   try {
     const reference = (await browser.contexts())[0];
@@ -153,7 +153,7 @@ test.skipIf(!runIntegration)('handles hostile form controls without bypassing na
 
 test.skipIf(!runIntegration)('awaits Zone.js promises and refuses pointer input after a view swap', async () => {
   const client = new BidiClient(process.env.FIREFOX_BIDI_URL ?? 'ws://127.0.0.1:9222/session');
-  const browser = new ZenBrowser(client);
+  const browser = new GeckoBrowser(client);
   let context: string | undefined;
   try {
     const reference = (await browser.contexts())[0];

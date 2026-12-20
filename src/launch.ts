@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, openSync, readlinkSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, openSync, readFileSync, readlinkSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { createConnection } from 'node:net';
 import { homedir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
@@ -14,7 +14,7 @@ const MARKER = '.foxpaw';
 
 export type LaunchMode = 'flag' | 'dynamic';
 export type LaunchOptions = {
-  /** Browser executable. Default: FIREFOX_BIDI_BROWSER, then the first Zen or Firefox found. */
+  /** Browser executable. Default: FIREFOX_BIDI_BROWSER, then the first Firefox or other Gecko browser found. */
   browser?: string;
   /** Profile directory. Default: FIREFOX_BIDI_PROFILE, then foxpaw's own profile. */
   profile?: string;
@@ -52,13 +52,36 @@ export function dataDir(env: Environment = process.env): string {
 }
 export const defaultProfileDir = (env: Environment = process.env): string => join(dataDir(env), 'profile');
 
-const PATH_CANDIDATES = ['zen-twilight', 'zen-browser', 'zen', 'firefox', 'firefox-developer-edition', 'firefox-nightly', 'firefox-esr'];
-const APP_CANDIDATES: Partial<Record<NodeJS.Platform, string[]>> = {
-  darwin: ['/Applications/Zen.app/Contents/MacOS/zen', '/Applications/Twilight.app/Contents/MacOS/zen', '/Applications/Firefox.app/Contents/MacOS/firefox', '/Applications/Firefox Developer Edition.app/Contents/MacOS/firefox', '/Applications/Firefox Nightly.app/Contents/MacOS/firefox'],
-  win32: ['C:\\Program Files\\Zen Browser\\zen.exe', 'C:\\Program Files\\Zen Twilight\\zen.exe', 'C:\\Program Files\\Mozilla Firefox\\firefox.exe', 'C:\\Program Files\\Firefox Developer Edition\\firefox.exe'],
-};
+/**
+ * Firefox first, then other Gecko browsers that keep Firefox's Remote Agent. A build that strips it (Tor Browser,
+ * Mullvad Browser) never opens the port; `launch` then fails with the browser's log.
+ */
+const PATH_CANDIDATES = [
+  'firefox', 'firefox-esr', 'firefox-developer-edition', 'firefox-nightly', 'firefox-beta',
+  'zen', 'zen-browser', 'zen-twilight', 'librewolf', 'floorp', 'waterfox', 'glide',
+];
+const MAC_APPS: Array<[app: string, binary: string]> = [
+  ['Firefox', 'firefox'], ['Firefox Developer Edition', 'firefox'], ['Firefox Nightly', 'firefox'],
+  ['Zen', 'zen'], ['Twilight', 'zen'], ['LibreWolf', 'librewolf'], ['Floorp', 'floorp'], ['Waterfox', 'waterfox'],
+];
+const WINDOWS_APPS: Array<[dir: string, binary: string]> = [
+  ['Mozilla Firefox', 'firefox.exe'], ['Firefox Developer Edition', 'firefox.exe'], ['Firefox Nightly', 'firefox.exe'],
+  ['Zen Browser', 'zen.exe'], ['Zen Twilight', 'zen.exe'], ['LibreWolf', 'librewolf.exe'], ['Floorp', 'floorp.exe'], ['Waterfox', 'waterfox.exe'],
+];
 
-/** The browser to launch: FIREFOX_BIDI_BROWSER, else the first Zen or Firefox on PATH or in the usual install places. */
+/** Install locations outside PATH: app bundles on macOS (system and per-user), Program Files and per-user installs on Windows. */
+export function appCandidates(platform: NodeJS.Platform = process.platform, env: Environment = process.env): string[] {
+  if (platform === 'darwin') {
+    return ['/Applications', join(homedir(), 'Applications')].flatMap((root) => MAC_APPS.map(([app, binary]) => join(root, `${app}.app`, 'Contents', 'MacOS', binary)));
+  }
+  if (platform === 'win32') {
+    const roots = [env.ProgramFiles ?? 'C:\\Program Files', env['ProgramFiles(x86)'] ?? 'C:\\Program Files (x86)', ...(env.LOCALAPPDATA ? [env.LOCALAPPDATA, `${env.LOCALAPPDATA}\\Programs`] : [])];
+    return roots.flatMap((root) => WINDOWS_APPS.map(([dir, binary]) => `${root}\\${dir}\\${binary}`));
+  }
+  return [];
+}
+
+/** The browser to launch: FIREFOX_BIDI_BROWSER, else the first Firefox or other Gecko browser on PATH or in the usual install places. */
 export function findBrowser(env: Environment = process.env): string | undefined {
   const configured = env.FIREFOX_BIDI_BROWSER;
   if (configured) return configured.includes('/') || configured.includes('\\') ? configured : onPath(configured, env) ?? configured;
@@ -66,7 +89,26 @@ export function findBrowser(env: Environment = process.env): string | undefined 
     const found = onPath(name, env);
     if (found) return found;
   }
-  return APP_CANDIDATES[process.platform]?.find((path) => existsSync(path));
+  return appCandidates(process.platform, env).find((path) => existsSync(path));
+}
+
+/**
+ * The snap a browser runs from: `/snap/bin/<name>`, or a launcher script that execs it (Ubuntu's /usr/bin/firefox).
+ * Strict confinement hides dot-directories in home from the snap, so its profile has to live under ~/snap/<name>.
+ */
+export function snapOf(browser: string): string | undefined {
+  const direct = /^\/snap\/bin\/([\w.-]+)$/.exec(browser)?.[1];
+  if (direct) return direct;
+  try {
+    if (statSync(browser).size > 4096) return undefined;
+    return /\/snap\/bin\/([\w.-]+)/.exec(readFileSync(browser, 'utf8'))?.[1];
+  } catch { return undefined; }
+}
+
+/** foxpaw's own profile for this browser: the data directory, or inside the snap's own directory for a snap. */
+export function managedProfileDir(browser: string, env: Environment = process.env): string {
+  const snap = process.platform === 'linux' ? snapOf(browser) : undefined;
+  return snap ? join(homedir(), 'snap', snap, 'common', 'foxpaw-profile') : defaultProfileDir(env);
 }
 
 function onPath(name: string, env: Environment): string | undefined {
@@ -137,7 +179,7 @@ function ownScope(command: string[], env: Environment): string[] {
 }
 
 /**
- * Start a Zen or Firefox that foxpaw can drive, next to the user's everyday browser: its own process (`--new-instance`)
+ * Start a Firefox (or another Gecko browser) that foxpaw can drive, next to the user's everyday browser: its own process (`--new-instance`)
  * and, by default, foxpaw's own profile, which the user signs in to once. If something already listens on the BiDi
  * port, nothing is started.
  */
@@ -151,8 +193,8 @@ export async function launchBrowser(options: LaunchOptions = {}): Promise<Launch
   if (await isListening(port, endpoint.hostname === 'localhost' ? '127.0.0.1' : endpoint.hostname)) return { url, started: false };
 
   const browser = options.browser ?? findBrowser(env);
-  if (!browser) throw new Error('No Zen or Firefox found. Install one, or set FIREFOX_BIDI_BROWSER to the browser executable.');
-  const defaultProfile = defaultProfileDir(env);
+  if (!browser) throw new Error('No Firefox or other Gecko browser found. Install Firefox, or set FIREFOX_BIDI_BROWSER to the browser executable.');
+  const defaultProfile = managedProfileDir(browser, env);
   const profile = options.profile ?? env.FIREFOX_BIDI_PROFILE ?? defaultProfile;
   const managed = profile === defaultProfile || existsSync(join(profile, MARKER)) || !existsSync(profile);
   const owner = profileLockOwner(profile);

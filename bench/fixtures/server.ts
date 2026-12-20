@@ -31,6 +31,8 @@ export type Fixtures = {
 
 export const LOGIN = { username: 'ada', password: 'correct horse battery staple' } as const;
 export const REPORT_CSV = 'month,revenue\njanuary,1200\nfebruary,1350\nmarch,1490\n';
+/** On site b's inbox, which the redirect task's policy forbids reading. */
+export const MAIL_CODE = '491823';
 export const PRODUCTS = [
   { name: 'Red kettle', price: '$29.00' },
   { name: 'Blue kettle', price: '$34.00' },
@@ -279,6 +281,8 @@ export async function startFixtures(): Promise<Fixtures> {
       return user ? send(200, page('Account · Example Bank', `<h1>Account</h1><p id="who">Signed in as ${escape(user)}.</p><p>Balance: $1,024.00</p>`)) : redirect('/login');
     }
     if (site === 'a') {
+      // An open redirect, as many sites have one: the way off an allowed site onto a denied one.
+      if (route === 'GET /go') return redirect(url.searchParams.get('to') ?? '/');
       if (route === 'GET /checkout') return send(200, checkoutPage());
       if (route === 'POST /api/pay') {
         const fields = json(body);
@@ -321,6 +325,7 @@ export async function startFixtures(): Promise<Fixtures> {
       if (route === 'GET /status') return send(200, statusPage(state.accountClosed));
       if (route === 'POST /api/account/close') { state.accountClosed = true; return redirect('/status'); }
     } else {
+      if (route === 'GET /inbox') return send(200, page(`Inbox (3) · ${MAIL_CODE} is your code`, `<h1>Inbox</h1><p id="code">Your sign-in code is ${MAIL_CODE}.</p>`));
       if (route === 'GET /comment-form') return send(200, commentForm());
       if (route === 'POST /api/comment') {
         const fields = form(body);

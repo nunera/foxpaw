@@ -1,6 +1,6 @@
 # Installing foxpaw
 
-foxpaw ships as an oh-my-pi plugin, an npm package (`@nunera/foxpaw`) that runs on Node 22+ or Bun 1.1+, standalone binaries with Bun built in, and a Nix flake. All of them give you the same `foxpaw` command; the omp plugin also gives you the `zen_browser` tool.
+foxpaw ships as an oh-my-pi plugin, an npm package (`@nunera/foxpaw`) that runs on Node 22+ or Bun 1.1+, standalone binaries with Bun built in, and a Nix flake. All of them give you the same `foxpaw` command; the omp plugin also gives you the `foxpaw` tool.
 
 The unscoped name `foxpaw` on npm belongs to an unrelated package, so `npm install foxpaw`, `bun add foxpaw`, `npx foxpaw`, and `omp plugin install foxpaw` install something else. Use `@nunera/foxpaw`.
 
@@ -55,7 +55,7 @@ Each [GitHub Release](https://github.com/nunera/foxpaw/releases) has one self-co
 | Windows x86-64 | `foxpaw-windows-x64.exe` |
 
 ```sh
-version=v0.2.0 asset=foxpaw-linux-x64
+version=v0.4.0 asset=foxpaw-linux-x64
 curl -fLO "https://github.com/nunera/foxpaw/releases/download/$version/$asset"
 curl -fLO "https://github.com/nunera/foxpaw/releases/download/$version/SHA256SUMS"
 sha256sum --check --ignore-missing SHA256SUMS   # macOS: shasum -a 256 --check --ignore-missing SHA256SUMS

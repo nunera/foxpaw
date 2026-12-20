@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { BidiError, type BidiEvent, type BidiTransport } from '../src/bidi.ts';
-import { ZenBrowser } from '../src/browser.ts';
+import { GeckoBrowser } from '../src/browser.ts';
 import type { FrameInfo, PageNode } from '../src/locator.ts';
 import { createBrowserTool, type ActionCall, type ElementRecord, type ToolParams, type ToolRuntime } from '../src/tool/core.ts';
 import { downloadsFeature } from '../src/tool/features/downloads.ts';
@@ -162,7 +162,7 @@ test('selector waits see a cross-origin child frame; hidden waits need every fra
     const present = target === 'child' && childHas;
     return { type: 'success', result: remote(present === wantsVisible) };
   });
-  const browser = new ZenBrowser(bidi);
+  const browser = new GeckoBrowser(bidi);
   await expect(browser.waitFor('top', '#paid', 200)).rejects.toThrow('Timed out waiting for "#paid" to become visible');
   childHas = true;
   await expect(browser.waitFor('top', '#paid', 1_000)).resolves.toBeUndefined();
@@ -176,7 +176,7 @@ test('wait_download returns the download the preceding action started, with its 
     if (method === 'browsingContext.getTree') return { contexts: [{ context: 'top', url: 'https://a.test/', children: [] }] };
     return {};
   });
-  const browser = new ZenBrowser(bidi);
+  const browser = new GeckoBrowser(bidi);
   const runtime = {
     browser,
     tabId: () => 'tab_1',
@@ -201,4 +201,24 @@ test('wait_download returns the download the preceding action started, with its 
   await feature.shutdown!();
   expect(bidi.commands.at(-1)).toEqual(['browser.setDownloadBehavior', { downloadBehavior: null }]);
   rmSync(directory, { recursive: true, force: true });
+});
+
+test('navigates away from a page that refuses page script, such as the first tab of a fresh Firefox profile', async () => {
+  // about:home runs in the parent process: script evaluation and per-tab subscriptions are unsupported there.
+  let url = 'about:home';
+  const unsupported = (method: string) => new BidiError(method, 'unsupported operation', {});
+  const bidi = fakeBidi((method, params) => {
+    if (method === 'browsingContext.getTree') return { contexts: [{ context: 'top', url, children: [] }] };
+    if (method === 'browsingContext.navigate') { url = String(params.url); return { navigation: 'n1', url }; }
+    if (method !== 'script.evaluate') return {};
+    if (url === 'about:home') throw unsupported(method);
+    const expression = String(params.expression);
+    return { type: 'success', result: remote(expression.includes('timeOrigin') ? `${url}\u00001` : expression.includes('title') ? 'Shop' : url) };
+  });
+  bidi.subscribe = async (_events, contexts) => { if (contexts?.length && url === 'about:home') throw unsupported('session.subscribe'); };
+  const tool = createBrowserTool(z, { client: bidi });
+  const { tabs } = (await tool.execute({ action: 'tabs' })).details as { tabs: Array<{ tabId: string; url: string }> };
+  expect(tabs).toMatchObject([{ url: 'about:home' }]);
+  const navigated = (await tool.execute({ action: 'navigate', tabId: tabs[0]!.tabId, url: 'https://shop.test/' })).details;
+  expect(navigated).toMatchObject({ actionPerformed: true, url: 'https://shop.test/', title: 'Shop', navigation: true });
 });

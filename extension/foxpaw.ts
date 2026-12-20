@@ -5,7 +5,7 @@ import { defaultFeatures } from '../src/tool/features/index.ts';
 import { promptText, type Approver } from '../src/trust/approve.ts';
 
 // The oh-my-pi host passes its own zod (pi.zod), possibly zod 3; the tool sticks to APIs both versions share.
-export default function registerZenBrowser(pi: ExtensionAPI) {
+export default function registerFoxpaw(pi: ExtensionAPI) {
   // The context of the latest call. Each session gets its own copy of this extension, so this is this session's UI.
   let context: ExtensionContext | undefined;
   // Approvals go to omp's own dialog: the terminal, and remote clients such as Tern, show it. Subagents and

@@ -1,4 +1,4 @@
-import type { BidiEvent } from './bidi.ts';
+import { BidiError, type BidiEvent } from './bidi.ts';
 import type { WaitState } from './browser.ts';
 
 export type WaitPredicate = {
@@ -69,8 +69,13 @@ export class ActionScope {
 
   async arm(condition?: WaitCondition, previousUrl?: string, previousDocumentId?: string): Promise<void> {
     const eventTypes = ['browsingContext.navigationStarted', 'browsingContext.domContentLoaded', 'browsingContext.load', 'log.entryAdded', 'network.beforeRequestSent', 'network.responseCompleted'];
-    await this.browser.subscribe(eventTypes, [this.context]);
-    this.#subscribed = true;
+    // The browser's own pages (about:home) refuse per-tab subscriptions; the action runs without diagnostics there.
+    try {
+      await this.browser.subscribe(eventTypes, [this.context]);
+      this.#subscribed = true;
+    } catch (error) {
+      if (!(error instanceof BidiError && error.error === 'unsupported operation')) throw error;
+    }
     this.#stop = this.browser.onEvent((event) => {
       const source = event.params.source as { context?: unknown } | undefined;
       if (event.params.context === this.context || source?.context === this.context) this.events.push(event);

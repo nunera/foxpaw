@@ -1,6 +1,6 @@
 # Giving an agent the browser and nothing else
 
-foxpaw's policy, secrets, and audit log live in the `zen_browser` tool. They hold as long as the tool is the only way the agent can reach the browser. An agent that can also run shell commands as you can step around them: read the broker token and talk to the broker directly, or edit `~/.config/foxpaw/config.json` to allow everything. Most coding agents have a shell by default.
+foxpaw's policy, secrets, and audit log live in the `foxpaw` tool. They hold as long as the tool is the only way the agent can reach the browser. An agent that can also run shell commands as you can step around them: read the broker token and talk to the broker directly, or edit `~/.config/foxpaw/config.json` to allow everything. Most coding agents have a shell by default.
 
 So for a task you don't fully trust (reading email, anything on a site that could carry a prompt injection, anything with money or accounts on the line), run the agent with the browser tool and without these:
 
@@ -18,7 +18,7 @@ Reading files is less dangerous: the token alone gets the agent nothing without 
 `--tools ""` removes every built-in tool (Bash, file edits, web fetch, and the rest) and leaves MCP tools alone:
 
 ```sh
-claude --tools "" --allowedTools "mcp__foxpaw__zen_browser"
+claude --tools "" --allowedTools "mcp__foxpaw__foxpaw"
 ```
 
 `--allowedTools` only stops the per-call permission prompt for foxpaw; it doesn't add anything. To also drop every other MCP server for the session, add `--strict-mcp-config --mcp-config '{"mcpServers":{"foxpaw":{"command":"foxpaw","args":["mcp"]}}}'`. See Claude Code's [CLI reference](https://code.claude.com/docs/en/cli-reference) for `--tools` and `--disallowedTools`.
@@ -38,14 +38,14 @@ Then don't approve commands that touch `~/.config/foxpaw`, `$XDG_RUNTIME_DIR/fox
 Start omp with only the tools you want, then check the session's tool list before giving it the task:
 
 ```sh
-omp --tools read,zen_browser
+omp --tools read,foxpaw
 ```
 
 The list must not include `bash`, `eval`, `edit`, `write`, or `task`. `bash.enabled: false` and `eval.py`/`eval.js: false` in omp's settings make it permanent for a profile.
 
 ## Any other MCP host
 
-Turn off the host's terminal or shell tool and its file-editing tool, and allow only the `zen_browser` tool from foxpaw. If the host can't do that, assume the agent can reach everything you can.
+Turn off the host's terminal or shell tool and its file-editing tool, and allow only the `foxpaw` tool from foxpaw. If the host can't do that, assume the agent can reach everything you can.
 
 ## What this doesn't cover
 

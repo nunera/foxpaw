@@ -1,4 +1,4 @@
-import type { ZenBrowser } from '../../browser.ts';
+import type { GeckoBrowser } from '../../browser.ts';
 import type { Box, FrameInfo, FrameNodes, FrameRef, PageNode } from '../../locator.ts';
 import type { ToolRuntime } from '../core.ts';
 
@@ -11,7 +11,7 @@ export type TabPage = { top: FrameInfo; /** Frames that were read, top first. */
  * cross-origin, through its own browsing context) right after the iframe that shows it. Frames whose iframe is hidden
  * or outside `root` aren't read. `max` caps the total.
  */
-export async function readTab(browser: Pick<ZenBrowser, 'frames' | 'pageNodes'>, context: string, options: { root?: string; max: number; interactiveOnly?: boolean }): Promise<TabPage> {
+export async function readTab(browser: Pick<GeckoBrowser, 'frames' | 'pageNodes'>, context: string, options: { root?: string; max: number; interactiveOnly?: boolean }): Promise<TabPage> {
   const frames = await browser.frames(context);
   const top = frames[0];
   if (!top) throw new Error('The tab has no readable document');

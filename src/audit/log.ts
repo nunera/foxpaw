@@ -5,7 +5,7 @@ import type { Environment } from '../config.ts';
 import { readSettings, stateDir } from '../settings.ts';
 
 /**
- * The audit log: one JSON line per zen_browser action (success, failure, refusal) in
+ * The audit log: one JSON line per foxpaw tool action (success, failure, refusal) in
  * `stateDir()/audit/YYYY-MM-DD.jsonl` (local date), screenshots in `stateDir()/audit/YYYY-MM-DD/`.
  * Entries never hold what was typed: see `redactParams`.
  */

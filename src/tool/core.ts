@@ -2,16 +2,16 @@ import { writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { z as Zod } from 'zod';
-import type { BidiTransport } from '../bidi.ts';
+import { BidiError, type BidiTransport } from '../bidi.ts';
 import { BrokerBidiClient } from '../broker-client.ts';
-import { ZenBrowser, ZenEmptyTabContextFilter, PageEvaluationError, InputVerificationError, FormInvalidError, StaleNodeError, type Context, type OpenPrompt } from '../browser.ts';
+import { GeckoBrowser, ZenEmptyTabContextFilter, PageEvaluationError, InputVerificationError, FormInvalidError, StaleNodeError, type Context, type OpenPrompt } from '../browser.ts';
 import { ActionScope, type ActionScopeResult, type WaitCondition, type WaitPredicate } from '../action-scope.ts';
 import { documentFrame, formSchema, queryElements, sameIdentity, semanticSnapshot, type ElementIdentity, type FrameRef, type Locator, type ResolvedLocator } from '../locator.ts';
 import { summarizeDiagnostic } from '../diagnostics.ts';
 import { launchBrowser } from '../launch.ts';
 
 /**
- * The `zen_browser` tool without a host: oh-my-pi registers it (extension/zen-browser.ts), the MCP server serves it
+ * The `foxpaw` tool without a host: oh-my-pi registers it (extension/foxpaw.ts), the MCP server serves it
  * (src/mcp). Features (src/tool/features) add actions, parameters, and hooks that run around every action.
  */
 export type Target = { selector?: string; handle?: string; role?: string; name?: string; locator?: Locator };
@@ -40,7 +40,7 @@ export type TargetDescription = { tabId: string; url: string; selector: string; 
 
 /** Shared state and helpers features use; the same objects the core actions use. */
 export type ToolRuntime = {
-  browser: ZenBrowser;
+  browser: GeckoBrowser;
   /** Stable tab id (tab_N) for a browsing context. */
   tabId(contextId: string): string;
   /** The tab a page-changing or reading action targets (tabId, or a unique URL/title `target`). */
@@ -118,7 +118,7 @@ const hasElementTarget = (target: Target) => Boolean(target.handle || target.sel
 
 export function createBrowserTool(z: typeof Zod, options: BrowserToolOptions = {}): BrowserTool {
   const features = options.features ?? [];
-  const browser = new ZenBrowser(options.client ?? new BrokerBidiClient());
+  const browser = new GeckoBrowser(options.client ?? new BrokerBidiClient());
   const emptyTabContexts = new ZenEmptyTabContextFilter();
   const tabIds = new Map<string, string>();
   const elements = new Map<string, ElementRecord>();
@@ -214,11 +214,20 @@ export function createBrowserTool(z: typeof Zod, options: BrowserToolOptions = {
     }
     throw new Error(`${action} requires a tabId or a unique target. Call tabs and use its activeTabId or tabId.`);
   };
-  const pageState = async (context: Context) => ({
-    url: await browser.url(context.id),
-    title: await browser.evaluateValue(context.id, 'document.title') as string,
-    documentId: (await documentFrame(browser.evaluateValue.bind(browser), context.id)).documentId,
-  });
+  // The browser's own pages refuse page script (about:home is the first tab of a fresh Firefox profile); their state
+  // comes from the tab tree instead, so an agent can still navigate away from them.
+  const pageState = async (context: Context) => {
+    try {
+      return {
+        url: await browser.url(context.id),
+        title: await browser.evaluateValue(context.id, 'document.title') as string,
+        documentId: (await documentFrame(browser.evaluateValue.bind(browser), context.id)).documentId,
+      };
+    } catch (error) {
+      if (!(error instanceof BidiError && error.error === 'unsupported operation')) throw error;
+      return { url: context.url, title: context.title ?? '', documentId: `${context.url}\u0000unscriptable` };
+    }
+  };
   // selector, role, name, and locator fields narrow one locator together; none of them is silently dropped.
   const resolve = async (context: Context, currentTabId: string, params: Target): Promise<ResolvedLocator> => {
     if (params.handle) {
@@ -428,7 +437,7 @@ export function createBrowserTool(z: typeof Zod, options: BrowserToolOptions = {
   const featureActions = features.flatMap((feature) => Object.keys(feature.actions ?? {}));
   const featureParams = Object.assign({}, ...features.map((feature) => feature.params?.(z) ?? {})) as Record<string, Zod.ZodType>;
   const description = [
-      'Control visible real Zen and Firefox tabs (the user\'s logged-in profile) through local loopback WebDriver BiDi. `batch` runs reversible field edits sequentially, reports each completed step, and never rolls back browser side effects. `commit` is an explicit irreversible click.',
+      'Control visible real tabs in the user\'s signed-in Firefox (or another Gecko browser such as Zen, LibreWolf, Floorp, or Waterfox) through local loopback WebDriver BiDi. `batch` runs reversible field edits sequentially, reports each completed step, and never rolls back browser side effects. `commit` is an explicit irreversible click.',
       '',
       'Targeting: call `tabs` first and pass its `tabId` on every call. Actions that can change a page (click, fill, navigate, close, …) require `tabId` or a `target` matching one tab; they never act on whichever tab is focused. Prefer element `handle`s from `inspect`; `selector`, `role`, `name`, and `locator` narrow one element together and must match exactly one. `inspect` and `query` cover every frame of the tab, cross-origin iframes included; an element from an iframe carries `frame: {context, url}`, and its handle acts inside that frame. A selector/role locator searches the top document unless `locator.frame` names a frame (from inspect `frames`).',
       '',
@@ -467,7 +476,7 @@ export function createBrowserTool(z: typeof Zod, options: BrowserToolOptions = {
       dx: z.number().optional().describe('scroll/pointer: horizontal offset. history: traversal delta (-1 = back).'),
       dy: z.number().optional().describe('scroll/pointer: vertical offset.'),
       timeoutMs: z.number().int().positive().max(3_600_000).optional().describe('Wait and evaluate timeout in ms (default 10000, max one hour).'),
-      output: z.string().optional().describe('screenshot: file path for the PNG (default /tmp/zen-bidi-<timestamp>.png).'),
+      output: z.string().optional().describe('screenshot: file path for the PNG (default <tmpdir>/foxpaw-<timestamp>.png).'),
       format: z.enum(['path', 'base64']).optional(),
       fullPage: z.boolean().optional(),
       dialogAction: z.enum(['accept', 'dismiss']).optional().describe('dialog: accept or dismiss the open page dialog.'),
@@ -859,5 +868,5 @@ export function createBrowserTool(z: typeof Zod, options: BrowserToolOptions = {
     return { content, details };
   });
 
-  return { name: 'zen_browser', label: 'Zen / Firefox browser', description, parameters, execute, shutdown, runtime };
+  return { name: 'foxpaw', label: 'foxpaw (Firefox browser)', description, parameters, execute, shutdown, runtime };
 }

@@ -84,7 +84,7 @@ export class FormInvalidError extends Error {
 export type OpenPrompt = { type: string; message: string; defaultValue?: string };
 const PROMPT_EVENTS = ['browsingContext.userPromptOpened', 'browsingContext.userPromptClosed', 'browsingContext.contextDestroyed'];
 
-export class ZenBrowser {
+export class GeckoBrowser {
   #capabilities?: Promise<DetectedCapabilities>;
   #prompts = new Map<string, OpenPrompt>();
   #promptWatch?: Promise<void>;
@@ -125,7 +125,7 @@ export class ZenBrowser {
   }
 
   async requireFeature(feature: 'browserUserContexts'): Promise<void> {
-    if (!(await this.capabilities())[feature]) throw new Error(`Feature unavailable in this Zen/Firefox build: ${feature}`);
+    if (!(await this.capabilities())[feature]) throw new Error(`Feature unavailable in this browser build: ${feature}`);
   }
 
   onEvent(listener: (event: BidiEvent) => void): () => void {

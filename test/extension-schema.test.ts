@@ -4,7 +4,7 @@ import type { ZodType } from 'zod';
 
 type Tool = { parameters: ZodType; description: string };
 
-const extensionPath = process.env.ZEN_BROWSER_EXTENSION ?? new URL('../extension/zen-browser.ts', import.meta.url).pathname;
+const extensionPath = process.env.FOXPAW_EXTENSION ?? new URL('../extension/foxpaw.ts', import.meta.url).pathname;
 test('registers the significant page-change wait action', async () => {
   const { default: register } = await import(extensionPath) as { default: (api: unknown) => void };
   let tool: Tool | undefined;

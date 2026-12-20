@@ -3,7 +3,7 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { BidiError, BidiFeatureUnavailableError, type BidiEvent } from '../../bidi.ts';
-import type { ZenBrowser } from '../../browser.ts';
+import type { GeckoBrowser } from '../../browser.ts';
 import type { Environment } from '../../config.ts';
 import { dataDir } from '../../launch.ts';
 import { readSettings } from '../../settings.ts';
@@ -54,7 +54,7 @@ export function downloadsFeature(options: DownloadsOptions = {}): ToolFeature {
   const armed = new Map<string, number>();
   let lastAction = 0;
   let setup: Promise<Tracking> | undefined;
-  let browser: ZenBrowser | undefined;
+  let browser: GeckoBrowser | undefined;
   let stopListening: (() => void) | undefined;
   let subscribed = false;
   let redirected = false;
@@ -90,7 +90,7 @@ export function downloadsFeature(options: DownloadsOptions = {}): ToolFeature {
     } catch (error) {
       // An older build rejects the event names; anything else (no browser yet) is retried on the next action.
       if (!(error instanceof BidiError)) throw error;
-      return { tracking: false, reason: `This Zen/Firefox build does not report downloads (${error.error}).` };
+      return { tracking: false, reason: `This browser build does not report downloads (${error.error}).` };
     }
     if (!config.redirect) return { tracking: true, note: 'downloads.redirect is false: downloads go where the browser puts them.' };
     try {
@@ -100,7 +100,7 @@ export function downloadsFeature(options: DownloadsOptions = {}): ToolFeature {
       return { tracking: true, directory };
     } catch (error) {
       if (!(error instanceof BidiFeatureUnavailableError)) throw error;
-      return { tracking: true, note: 'This Zen/Firefox build does not support browser.setDownloadBehavior: downloads go where the browser puts them.' };
+      return { tracking: true, note: 'This browser build does not support browser.setDownloadBehavior: downloads go where the browser puts them.' };
     }
   })().catch((error: unknown) => {
     setup = undefined;

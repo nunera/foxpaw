@@ -27,7 +27,7 @@ function isolatedEnv(): Record<string, string> {
 /** A stand-in tool, so protocol behavior is tested without a browser. */
 function fakeTool(execute: BrowserTool['execute']): BrowserTool {
   return {
-    name: 'zen_browser', label: 'Zen / Firefox browser', description: 'test tool',
+    name: 'foxpaw', label: 'foxpaw (Firefox browser)', description: 'test tool',
     parameters: z.object({ action: z.enum(['tabs', 'screenshot', 'wait', 'fail']), tabId: z.string().optional() }),
     execute, shutdown: async () => {}, runtime: undefined as never,
   };
@@ -61,14 +61,14 @@ test('stdio: initialize, tools/list, and tools/call with an invalid action, with
   const { tools } = (await call(2, 'tools/list')).result as ToolsList;
   expect(tools).toHaveLength(1);
   const [tool] = tools;
-  expect(tool!.name).toBe('zen_browser');
+  expect(tool!.name).toBe('foxpaw');
   expect(tool!.inputSchema.type).toBe('object');
   expect(tool!.inputSchema.$schema).toBeUndefined();
   expect(tool!.inputSchema.required).toEqual(['action']);
   expect(tool!.inputSchema.properties.action.enum).toContain('launch');
   expect(tool!.inputSchema.properties.action.enum).toContain('tabs');
 
-  const invalid = await call(3, 'tools/call', { name: 'zen_browser', arguments: { action: 'no_such_action' } });
+  const invalid = await call(3, 'tools/call', { name: 'foxpaw', arguments: { action: 'no_such_action' } });
   expect(invalid.error).toBeUndefined();
   const result = invalid.result as { isError: boolean; content: Array<{ type: string; text: string }> };
   expect(result.isError).toBe(true);
@@ -89,9 +89,9 @@ test('tools/call maps text and image content, and tool errors become isError res
     return { content: [{ type: 'text', text: '{"ok":true}' }, { type: 'image', data: 'iVBOR', mimeType: 'image/png' }], details: {} };
   }));
   const session = server.session();
-  const ok = await server.handle({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'zen_browser', arguments: { action: 'screenshot' } } }, session);
+  const ok = await server.handle({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'foxpaw', arguments: { action: 'screenshot' } } }, session);
   expect(ok?.result).toEqual({ content: [{ type: 'text', text: '{"ok":true}' }, { type: 'image', data: 'iVBOR', mimeType: 'image/png' }], isError: false });
-  const failed = await server.handle({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'zen_browser', arguments: { action: 'fail' } } }, session);
+  const failed = await server.handle({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'foxpaw', arguments: { action: 'fail' } } }, session);
   expect(failed?.error).toBeUndefined();
   expect(failed?.result).toEqual({ content: [{ type: 'text', text: 'No tab tab_9' }], isError: true });
 });
@@ -106,7 +106,7 @@ test('notifications/cancelled aborts the running call and suppresses its respons
     throw new Error('aborted');
   }));
   const session = server.session();
-  const pending = server.handle({ jsonrpc: '2.0', id: 'call-1', method: 'tools/call', params: { name: 'zen_browser', arguments: { action: 'wait' } } }, session);
+  const pending = server.handle({ jsonrpc: '2.0', id: 'call-1', method: 'tools/call', params: { name: 'foxpaw', arguments: { action: 'wait' } } }, session);
   const signal = await started.promise;
   expect(await server.handle({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: 'call-1', reason: 'user stopped' } }, session)).toBeUndefined();
   expect(signal.aborted).toBe(true);
@@ -154,7 +154,7 @@ test('HTTP: sessions start at initialize, gate later requests, and end on DELETE
     const inSession = { ...auth, 'mcp-session-id': sessionId, 'mcp-protocol-version': '2025-06-18' };
 
     expect((await send(http.port, { headers: inSession, body: { jsonrpc: '2.0', method: 'notifications/initialized' } })).status).toBe(202);
-    const called = await send(http.port, { headers: inSession, body: { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'zen_browser', arguments: { action: 'tabs' } } } });
+    const called = await send(http.port, { headers: inSession, body: { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'foxpaw', arguments: { action: 'tabs' } } } });
     expect(called.status).toBe(200);
     expect(JSON.parse(called.body)).toEqual({ jsonrpc: '2.0', id: 2, result: { content: [{ type: 'text', text: '{"tabs":[]}' }], isError: false } });
 

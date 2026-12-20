@@ -1,6 +1,6 @@
 # Audit log, record & replay
 
-foxpaw writes one line for every `zen_browser` call: what ran, on which tab and element, what happened, and what refused it. You can read it with `foxpaw log`, and turn a session into a script that `foxpaw replay` runs again.
+foxpaw writes one line for every `foxpaw` tool call: what ran, on which tab and element, what happened, and what refused it. You can read it with `foxpaw log`, and turn a session into a script that `foxpaw replay` runs again.
 
 ## Where it goes
 
@@ -77,7 +77,7 @@ foxpaw replay checkout.json [--tab-url shop.example] [--var v1=SAVE10]
 
 `record` keeps the session's successful calls that change a page or tab (between `seq` `--from` and `--to`, inclusive) and drops reads, waits, and `evaluate`. Failed or partly failed calls are left out and listed on stderr. The script names elements by role and accessible name when the element had both, by its CSS selector otherwise, never by `el_*` handles; elements inside an iframe also keep the frame's URL. When a step changed the page's URL, it gets a `waitFor: {url}` (or a following `wait_url` step for actions without `waitFor`), so replay doesn't run ahead of the page.
 
-`replay` runs the script through a full `zen_browser` tool, so policy, secrets, and the audit log apply as they do for an agent. It opens a fresh tab at the script's start URL, or uses the one tab whose URL contains `--tab-url`. It stops at the first step that fails, isn't verified, doesn't produce the recorded page change, or opens a dialog the script doesn't handle, prints which step and why, and exits 1. `--dry-run` prints the steps and touches no browser.
+`replay` runs the script through a full `foxpaw` tool, so policy, secrets, and the audit log apply as they do for an agent. It opens a fresh tab at the script's start URL, or uses the one tab whose URL contains `--tab-url`. It stops at the first step that fails, isn't verified, doesn't produce the recorded page change, or opens a dialog the script doesn't handle, prints which step and why, and exits 1. `--dry-run` prints the steps and touches no browser.
 
 Typed values aren't in the log, so they aren't in the script either: each is a `{"$var": "v1"}` placeholder listed in `vars`, and replay refuses to start until every one is given with `--var`. `fill_secret` steps need nothing; the secret is resolved again at replay.
 
@@ -99,7 +99,7 @@ Typed values aren't in the log, so they aren't in the script either: each is a `
 ```
 
 - `tab`: `t1` is the tab replay starts in; an `open` step's `opens` names the tab it creates.
-- `params`: `zen_browser` parameters without `tabId`, `target`, or element fields.
+- `params`: `foxpaw` tool parameters without `tabId`, `target`, or element fields.
 - `target.locator`: `{role, name}` (exact name) or `{css}`; `target.frameUrl` for an element in an iframe. Batch steps carry their own `target`.
 - `vars`: each placeholder's length, step index (from 0), field, and element, so you know what to pass.
 - `source` (optional): the session and `seq` a step came from.

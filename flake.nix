@@ -1,5 +1,5 @@
 {
-  description = "foxpaw: let AI agents and programs drive Zen or Firefox over WebDriver BiDi";
+  description = "foxpaw: let AI agents and programs drive Firefox and other Gecko browsers over WebDriver BiDi";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 

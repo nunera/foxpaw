@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { BidiEvent, BidiTransport } from '../src/bidi.ts';
-import { FormInvalidError, InputVerificationError, ZenBrowser, ZenEmptyTabContextFilter, type Context } from '../src/browser.ts';
+import { FormInvalidError, InputVerificationError, GeckoBrowser, ZenEmptyTabContextFilter, type Context } from '../src/browser.ts';
 
 test('keeps Zen empty-tab contexts private after they navigate', () => {
   const filter = new ZenEmptyTabContextFilter();
@@ -56,13 +56,13 @@ test('rechecks the URL after starting lifecycle subscriptions', async () => {
     unsubscribe: async () => { unsubscribed++; },
   });
 
-  await expect(new ZenBrowser(bidi).waitForUrl('ctx', '/future', 500)).resolves.toBeUndefined();
+  await expect(new GeckoBrowser(bidi).waitForUrl('ctx', '/future', 500)).resolves.toBeUndefined();
   expect(unsubscribed).toBe(1);
 });
 
 test('URL waits ignore the query string and require the matching document to have loaded', async () => {
   let state = { href: 'https://sso.example/login?service=https%3A%2F%2Fportal.example.edu%2F', loaded: true };
-  const browser = new ZenBrowser(fakeBidi((method) => method === 'script.evaluate' ? evaluated(state) : {}));
+  const browser = new GeckoBrowser(fakeBidi((method) => method === 'script.evaluate' ? evaluated(state) : {}));
   await expect(browser.waitForUrl('ctx', 'portal.example.edu', 150)).rejects.toThrow('Timed out');
   await expect(browser.waitForUrl('ctx', 'service=https', 150)).rejects.toThrow('Timed out');
   await expect(browser.waitForUrl('ctx', '?service=https', 150)).resolves.toBeUndefined();
@@ -74,7 +74,7 @@ test('URL waits ignore the query string and require the matching document to hav
 
 test('URL waits complete on domContentLoaded for the URL, never on navigationStarted', async () => {
   const bidi = fakeBidi((method) => method === 'script.evaluate' ? evaluated({ href: 'https://a.example/form', loaded: true }) : {});
-  const browser = new ZenBrowser(bidi);
+  const browser = new GeckoBrowser(bidi);
   const started = browser.waitForUrl('ctx', '/confirmation', 300);
   await bidi.subscribed();
   bidi.emit({ method: 'browsingContext.navigationStarted', params: { context: 'ctx', url: 'https://a.example/confirmation' } });
@@ -96,7 +96,7 @@ test('tracks open dialogs, skips page evaluation for them, and clears them once 
     }
     return {};
   });
-  const browser = new ZenBrowser(bidi);
+  const browser = new GeckoBrowser(bidi);
   const watching = browser.watchPrompts();
   await expect(bidi.subscribed()).resolves.toEqual(['browsingContext.userPromptOpened', 'browsingContext.userPromptClosed', 'browsingContext.contextDestroyed']);
   await watching;
@@ -119,13 +119,13 @@ test('tracks open dialogs, skips page evaluation for them, and clears them once 
 
 test('reload uses browsingContext.reload', async () => {
   const bidi = fakeBidi(() => ({}));
-  await new ZenBrowser(bidi).reload('ctx');
+  await new GeckoBrowser(bidi).reload('ctx');
   expect(bidi.commands).toEqual(['browsingContext.reload']);
 });
 
 test('wait_event matches events whose source is the tab', async () => {
   const bidi = fakeBidi(() => ({}));
-  const waiting = new ZenBrowser(bidi).waitForEvent('ctx', ['log.entryAdded'], 200);
+  const waiting = new GeckoBrowser(bidi).waitForEvent('ctx', ['log.entryAdded'], 200);
   await bidi.subscribed();
   bidi.emit({ method: 'log.entryAdded', params: { source: { context: 'other' }, text: 'no' } });
   bidi.emit({ method: 'log.entryAdded', params: { source: { context: 'ctx' }, text: 'yes' } });
@@ -134,7 +134,7 @@ test('wait_event matches events whose source is the tab', async () => {
 
 test('the capability probe only lists user contexts', async () => {
   const bidi = fakeBidi(() => ({ userContexts: [] }));
-  await expect(new ZenBrowser(bidi).capabilities()).resolves.toEqual({ browserUserContexts: true });
+  await expect(new GeckoBrowser(bidi).capabilities()).resolves.toEqual({ browserUserContexts: true });
   expect(bidi.commands).toEqual(['browser.getUserContexts']);
 });
 
@@ -151,7 +151,7 @@ test('select sets the option directly with one input/change and no key presses',
     }
     return {};
   });
-  await expect(new ZenBrowser(bidi).select('ctx', '#term', 'Spring 2027')).resolves.toEqual({ selectedIndex: 2, changed: true });
+  await expect(new GeckoBrowser(bidi).select('ctx', '#term', 'Spring 2027')).resolves.toEqual({ selectedIndex: 2, changed: true });
   expect(bidi.commands).not.toContain('input.performActions');
 });
 
@@ -161,14 +161,14 @@ test('select refuses disabled options and reports a lost selection as unverified
     if (method === 'script.callFunction') return { type: 'exception', exceptionDetails: { text: 'Error: Option "Choose a term" is disabled and cannot be selected' } };
     return {};
   });
-  await expect(new ZenBrowser(refusing).select('ctx', '#term', 'Choose a term')).rejects.toThrow('is disabled');
+  await expect(new GeckoBrowser(refusing).select('ctx', '#term', 'Choose a term')).rejects.toThrow('is disabled');
 
   const reset = fakeBidi((method, params) => {
     if (method === 'script.evaluate') return expression(params).includes('interactiveTarget') ? point : node;
     if (method === 'script.callFunction') return declaration(params).includes("new Event('change'") ? evaluated({ index: 2, changed: true }) : evaluated(0);
     return {};
   });
-  await expect(new ZenBrowser(reset).select('ctx', '#term', 'Spring 2027')).rejects.toBeInstanceOf(InputVerificationError);
+  await expect(new GeckoBrowser(reset).select('ctx', '#term', 'Spring 2027')).rejects.toBeInstanceOf(InputVerificationError);
 });
 
 test('check polls the read-back, then reports clicked-but-unchanged input as unverified', async () => {
@@ -184,7 +184,7 @@ test('check polls the read-back, then reports clicked-but-unchanged input as unv
   });
   // check() polls with real sleeps for its fixed one-second settle window; the elapsed time is the behavior under test.
   const started = Date.now();
-  const error = await new ZenBrowser(bidi).check('ctx', '#c', true).catch((caught: unknown) => caught);
+  const error = await new GeckoBrowser(bidi).check('ctx', '#c', true).catch((caught: unknown) => caught);
   expect(error).toBeInstanceOf(InputVerificationError);
   expect(Date.now() - started).toBeGreaterThanOrEqual(900);
   expect(reads).toBeGreaterThan(1);
@@ -197,7 +197,7 @@ test('submitForm reports invalid fields instead of a silent no-op', async () => 
     if (method === 'script.callFunction') return evaluated({ submitted: false, invalidFields: [{ name: 'email', validationMessage: 'Please enter an email address.' }] });
     return {};
   });
-  const error = await new ZenBrowser(bidi).submitForm('ctx', '#send').catch((caught: unknown) => caught);
+  const error = await new GeckoBrowser(bidi).submitForm('ctx', '#send').catch((caught: unknown) => caught);
   expect(error).toBeInstanceOf(FormInvalidError);
   if (!(error instanceof FormInvalidError)) throw error;
   expect(error.invalidFields).toEqual([{ name: 'email', validationMessage: 'Please enter an email address.' }]);
@@ -228,7 +228,7 @@ test('waits for a substantial primary-content update and cleans lifecycle subscr
     close: async () => {},
   };
 
-  const result = await new ZenBrowser(bidi).waitForPageChange('ctx', 250);
+  const result = await new GeckoBrowser(bidi).waitForPageChange('ctx', 250);
   expect(result.type).toBe('dom');
   expect(result.changedCharacters).toBeGreaterThanOrEqual(24);
   expect(unsubscribed).toBe(1);
@@ -247,7 +247,7 @@ test('treats a lifecycle navigation as a page change', async () => {
     close: async () => {},
   };
 
-  await expect(new ZenBrowser(bidi).waitForPageChange('ctx', 50)).resolves.toEqual({ type: 'navigation' });
+  await expect(new GeckoBrowser(bidi).waitForPageChange('ctx', 50)).resolves.toEqual({ type: 'navigation' });
 });
 test('times out when the primary content has no significant change', async () => {
   const snapshot = { url: 'https://example.test/', documentId: 'https://example.test/\u00001', text: 'Initial page instructions.', elementCount: 2 };
@@ -260,7 +260,7 @@ test('times out when the primary content has no significant change', async () =>
     close: async () => {},
   };
 
-  await expect(new ZenBrowser(bidi).waitForPageChange('ctx', 0)).rejects.toThrow('Timed out waiting for a significant page change');
+  await expect(new GeckoBrowser(bidi).waitForPageChange('ctx', 0)).rejects.toThrow('Timed out waiting for a significant page change');
 });
 
 
@@ -278,7 +278,7 @@ test('forwards an evaluation timeout to the transport', async () => {
     close: async () => {},
   };
 
-  await expect(new ZenBrowser(bidi).evaluateValue('ctx', '1 + 1', 600_000)).resolves.toBe(2);
+  await expect(new GeckoBrowser(bidi).evaluateValue('ctx', '1 + 1', 600_000)).resolves.toBe(2);
   expect(requestedTimeout).toBe(600_000);
 });
 test('fill uses native keyboard input, then verifies the DOM value', async () => {
@@ -308,7 +308,7 @@ test('fill uses native keyboard input, then verifies the DOM value', async () =>
     close: async () => {},
   };
 
-  await expect(new ZenBrowser(bidi).fill('ctx', '#answer', 'answer')).resolves.toEqual({
+  await expect(new GeckoBrowser(bidi).fill('ctx', '#answer', 'answer')).resolves.toEqual({
     requestedValue: 'answer', actualValue: 'answer', focused: true, replaced: true,
   });
   expect(actions).toHaveLength(2);
@@ -332,7 +332,7 @@ test('openWithOutcome preserves the created context when navigation times out', 
     close: async () => {},
   };
 
-  await expect(new ZenBrowser(bidi).openWithOutcome('https://page.example')).resolves.toEqual({
+  await expect(new GeckoBrowser(bidi).openWithOutcome('https://page.example')).resolves.toEqual({
     context: { id: 'created-context', url: 'about:blank', parent: null },
     created: true,
     navigationStarted: false,

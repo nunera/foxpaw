@@ -1,16 +1,20 @@
 # Policy
 
-foxpaw sorts every `zen_browser` call into one of three classes and decides per site whether it runs, needs your approval, or is refused. The decision happens before anything reaches the page.
+foxpaw sorts every `foxpaw` tool call into one of three classes and decides per site whether it runs, needs your approval, or is refused. The decision happens before anything reaches the page.
 
 | class | actions |
 |---|---|
-| read | `tabs`, `inspect`, `query`, `table`, `form_schema`, `field_state`, `screenshot`, `events`, waits, `assert`, `hover`, `scroll`, `activate` |
-| write | `navigate`, `open`, `reload`, `history`, `close`, `fill`, `type`, `select`, `check`, `upload`, `drag`, `fill_secret`, `evaluate`, clicks on ordinary elements, signing in (see below), and actions added by other features |
-| irreversible | `submit_form`, batch `commit` steps, and `click`, `double_click`, `pointer` up, or `press` Enter (also `type` text with a newline) on a submit control, on an element whose accessible name or text is label-sized (60 characters or less) and contains one of the words pay, purchase, buy, order, checkout, delete, remove, send, submit, confirm, transfer, publish, post, sign, unsubscribe (whole words, any case), or on any element inside a `<form method="post">`. Accepting a dialog whose message contains one of those words is irreversible too. |
+| read | `tabs`, `inspect`, `snapshot`, `query`, `table`, `form_schema`, `field_state`, `screenshot`, `events`, `downloads`, waits, `assert`, `hover`, `scroll`, `activate` |
+| write | `navigate`, `open`, `reload`, `history`, `close`, `fill`, `type`, `select`, `check`, `drag`, `fill_secret`, `evaluate`, clicks on ordinary elements, signing in (see below), and actions added by other features |
+| irreversible | `upload`, `submit_form`, batch `commit` steps, `navigate` or `open` to a local file or one of the browser's own pages, and `click`, `double_click`, `pointer` up, or `press` Enter (also `type` text with a newline) on a submit control, on an element whose accessible name or text is label-sized (60 characters or less) and contains one of the words pay, purchase, buy, order, checkout, delete, remove, send, submit, confirm, transfer, publish, post, sign, unsubscribe (whole words, any case), or on any element inside a `<form method="post">`. Accepting a dialog whose message contains one of those words is irreversible too. |
 
 `press` Enter with no target goes to whatever has focus, so it counts as irreversible. A `batch` takes the class of its most severe step.
 
-`evaluate` runs page script, which can do anything a click can. It still counts as a write because agents call it all the time to read pages, and a prompt on every call teaches you to click Approve without reading. To have it ask on a site, give the site `write: "ask"`. On a page where a secret was filled, `evaluate` is refused outright ([secrets.md](secrets.md)).
+`upload` is irreversible because it hands a local file to the page, and the page's script can send it anywhere the moment it arrives; an agent following an injected instruction could otherwise upload your SSH key without asking.
+
+Opening `file://` URLs and the browser's own pages (`about:logins` lists saved passwords; `about:config` and `about:preferences` change the browser; also `view-source:`, `chrome:`, `resource:`, `moz-extension:`) is irreversible: no site rule can name them, and they reach past the web. `about:blank`, `about:newtab`, and `about:home` are ordinary writes.
+
+`evaluate` runs page script, which can do anything a click can. It still counts as a write because agents call it all the time to read pages, and a prompt on every call teaches you to click Approve without reading. To have it ask on a site, give the site `write: "ask"`. On a site whose `irreversible` rule is `deny`, `evaluate` (and `navigate` to a `javascript:` URL) is denied too, so script can't do what the rule forbids. On a page where a secret was filled, `evaluate` is refused outright ([secrets.md](secrets.md)).
 
 Signing in is a write. A click, Enter, or `submit_form` in a form with exactly one password field counts as logging in, even when the button says "Sign in", "Submit", or "Confirm", so logins don't ask every time. Sign-up and password-change forms (two or more password fields) stay irreversible, and so does a button on a sign-in form that says pay, purchase, buy, order, checkout, delete, remove, send, transfer, publish, or unsubscribe. A page could dress a payment form up as a login; if that matters on a site, give it a rule that asks for writes.
 
@@ -105,12 +109,18 @@ A refused call fails with `actionPerformed: false` and the decision:
 
 `decision` is `deny` for a deny rule or an invalid config, and `ask` when you didn't approve.
 
+## Where a navigation lands
+
+`navigate` and `open` are judged on the current page and the destination. A server redirect, a link, or a script can still take the tab somewhere else. When the tab ends up on a site whose `read` rule is `deny`, the result keeps only whether and how the action ran and the landing origin, never the page's title or text, and every later action there is judged by that site's rules. `tabs` lists read-denied tabs with their origin only and an empty title.
+
+Site matching ignores what doesn't change the site: case, a trailing dot (`bank.example.`), the default port, credentials in the URL, and percent-encoding in the host.
+
 ## Limits
 
-Classification looks at the element and form at the moment of the call. A page can still do anything on an ordinary click (a `<div>` that sends a payment from a script), so words and forms are a net, not a guarantee; `deny` writes on sites where any click matters.
+Classification looks at the element and form at the moment of the call. A page can still do anything on an ordinary click (a `<div>` that sends a payment from a script), so words and forms are a net, not a guarantee; `deny` writes on sites where any click matters. [threat-model.md](threat-model.md) lists the attacks policy stops (with the tests that show it) and the ones it doesn't.
 
 ### Who policy applies to
 
-Policy runs in the `zen_browser` tool: oh-my-pi, `foxpaw mcp`, the CLI page commands, and `foxpaw replay`. Programs that talk plain WebDriver BiDi to the broker (`/session`, for example `apply`) are trusted: they get tab leases and pause, but not policy or secret scrubbing.
+Policy runs in the `foxpaw` tool: oh-my-pi, `foxpaw mcp`, the CLI page commands, and `foxpaw replay`. Programs that talk plain WebDriver BiDi to the broker (`/session`) are trusted: they get tab leases and pause, but not policy or secret scrubbing.
 
 That draws the line in a specific place. Policy stops a model that misreads a page or follows an injected instruction while it only has the browser tool. It does not stop an agent that can also run commands as you (oh-my-pi, Claude Code, and Codex all have a shell): that agent can read the broker token and connect to `/session`, or edit `config.json` to allow everything, because it is you as far as the system can tell. For untrusted tasks, give the agent the browser tool without a shell, or run it as a different user.

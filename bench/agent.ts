@@ -100,11 +100,14 @@ class McpClient {
   }
 }
 
-/** The command for each server. Comparators run headless in their own isolated browser profile. */
+/**
+ * The command for each server. Comparators run headless in their own isolated browser profile; `--browser` names the
+ * Chrome they drive (needed where their own download can't run, such as NixOS).
+ */
 function serverCommand(name: AgentServer): string[] {
   if (name === 'foxpaw') return [process.execPath, CLI, 'mcp'];
-  if (name === 'playwright') return ['npx', '-y', '@playwright/mcp@latest', '--headless', '--isolated'];
-  return ['npx', '-y', 'chrome-devtools-mcp@latest', '--headless', '--isolated'];
+  if (name === 'playwright') return ['npx', '-y', '@playwright/mcp@latest', '--headless', '--isolated', ...(values.browser ? ['--executable-path', values.browser] : [])];
+  return ['npx', '-y', 'chrome-devtools-mcp@latest', '--headless', '--isolated', ...(values.browser ? ['--executablePath', values.browser] : [])];
 }
 
 async function startServer(name: AgentServer, env: NodeJS.ProcessEnv): Promise<{ client: McpClient; tools: McpTool[] }> {
@@ -230,7 +233,7 @@ async function driveClaudeCode(goal: string, env: NodeJS.ProcessEnv): Promise<Dr
 
 async function runTask(task: Task, fixtures: Fixtures, bench: BenchEnv): Promise<AgentResult> {
   fixtures.reset();
-  bench.configure(fixtures.origins, task.approver);
+  bench.configure(fixtures.origins, task.approver, task.sites?.(fixtures.origins));
   if (server === 'foxpaw') await bench.launch(values.browser);
   const env = server === 'foxpaw' ? { ...process.env, ...bench.vars } : process.env;
   const startedAt = performance.now();

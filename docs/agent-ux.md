@@ -1,6 +1,6 @@
 # Snapshots, marks, frames, and downloads
 
-These parts of the `zen_browser` tool keep pages cheap to read and let an agent act inside iframes and on downloads. They run in every host (oh-my-pi, MCP) through `defaultFeatures()`.
+These parts of the `foxpaw` tool keep pages cheap to read and let an agent act inside iframes and on downloads. They run in every host (oh-my-pi, MCP) through `defaultFeatures()`.
 
 ## `snapshot`
 

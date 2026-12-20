@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 // Text imports stay in this module, which only the CLI and the library entry load: hosts that run the tool's
 // TypeScript with their own loader (oh-my-pi extensions) don't support import attributes.
@@ -21,4 +21,12 @@ export function installAutoconfig(appDir: string): string[] {
   writeFileSync(written[0]!, AUTOCONFIG.prefs);
   writeFileSync(written[1]!, AUTOCONFIG.cfg);
   return written;
+}
+
+/** Remove what installAutoconfig wrote; the browser then starts as it did before. Returns the files removed. */
+export function uninstallAutoconfig(appDir: string): string[] {
+  const files = [join(appDir, 'defaults', 'pref', 'foxpaw-autoconfig.js'), join(appDir, 'foxpaw.cfg')];
+  const present = files.filter((file) => existsSync(file));
+  for (const file of present) rmSync(file);
+  return present;
 }

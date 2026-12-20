@@ -16,6 +16,10 @@ jobs:
       - uses: oven-sh/setup-bun@v2
       - name: Tag matches package.json version
         run: test "v$(jq -r .version package.json)" = "$GITHUB_REF_NAME"
+      - name: Release notes from CHANGELOG.md
+        run: |
+          awk -v v="${GITHUB_REF_NAME#v}" '/^## \[/ { p = index($0, "## [" v "]") == 1; next } /^\[[0-9]/ { p = 0 } p' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          test -s "$RUNNER_TEMP/notes.md" || { echo "CHANGELOG.md has no section for ${GITHUB_REF_NAME#v}"; exit 1; }
       - run: bun install --frozen-lockfile
       - run: bun run build:bin
       - name: Smoke test linux-x64
@@ -26,7 +30,7 @@ jobs:
       - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/bin/* --verify-tag --generate-notes --title "$GITHUB_REF_NAME"
+        run: gh release create "$GITHUB_REF_NAME" dist/bin/* --verify-tag --notes-file "$RUNNER_TEMP/notes.md" --title "foxpaw $GITHUB_REF_NAME"
 
   npm:
     needs: binaries

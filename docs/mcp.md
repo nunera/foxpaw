@@ -1,10 +1,10 @@
 # MCP server
 
-`foxpaw mcp` serves the `zen_browser` tool to any [Model Context Protocol](https://modelcontextprotocol.io) host: Claude Code, Codex, Cursor, and anything else that speaks MCP. It's the same tool the oh-my-pi extension registers, with the same actions and safeguards (see [zen-browser-tool.md](zen-browser-tool.md)), and it goes through the same broker, so MCP hosts, oh-my-pi, and the CLI share one browser session.
+`foxpaw mcp` serves the `foxpaw` tool to any [Model Context Protocol](https://modelcontextprotocol.io) host: Claude Code, Codex, Cursor, and anything else that speaks MCP. It's the same tool the oh-my-pi extension registers, with the same actions and safeguards (see [tool.md](tool.md)), and it goes through the same broker, so MCP hosts, oh-my-pi, and the CLI share one browser session.
 
 The host starts `foxpaw mcp` itself and talks to it over stdio. If no browser foxpaw can drive is running, the agent calls the `launch` action; then `tabs`.
 
-From a checkout instead of an installed `foxpaw`, use `bun /path/to/foxpaw/src/cli.ts mcp` as the command.
+The examples below assume an installed `foxpaw` command ([install.md](install.md)). Without installing anything, use `npx -y @nunera/foxpaw mcp` (Node 22+) or `bunx @nunera/foxpaw mcp` as the command instead; [agent-setup.md](agent-setup.md) has that form for every host, plus the hosts' timeout settings. From a checkout, use `bun /path/to/foxpaw/src/cli.ts mcp`.
 
 ## Claude Code
 
@@ -111,4 +111,4 @@ Protocol details, for client authors: `POST /mcp` carries one JSON-RPC message (
 
 ## What the host sees
 
-One tool, `zen_browser`, whose input schema is the JSON Schema of the tool's parameters (`action` plus the per-action fields). Results are a JSON text block, plus a PNG image block for `screenshot`. Arguments that don't fit the schema, and actions that fail, come back as tool results with `isError: true` and the reason, so the agent can read it and correct the call. Cancelling a call in the host (`notifications/cancelled`) aborts it if it hasn't reached the browser yet.
+One tool, `foxpaw`, whose input schema is the JSON Schema of the tool's parameters (`action` plus the per-action fields). Results are a JSON text block, plus a PNG image block for `screenshot`. Arguments that don't fit the schema, and actions that fail, come back as tool results with `isError: true` and the reason, so the agent can read it and correct the call. Cancelling a call in the host (`notifications/cancelled`) aborts it if it hasn't reached the browser yet.

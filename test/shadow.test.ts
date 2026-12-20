@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { BidiTransport } from '../src/bidi.ts';
-import { ZenBrowser } from '../src/browser.ts';
+import { GeckoBrowser } from '../src/browser.ts';
 
 // A minimal open shadow root: the document retargets elementFromPoint and activeElement to the host, as browsers do.
 class FakeInput {
@@ -58,10 +58,10 @@ function shadowPage(): BidiTransport {
 }
 
 test('fill focuses and verifies an input inside an open shadow root', async () => {
-  await expect(new ZenBrowser(shadowPage()).fill('ctx', 'settings-widget >>> #display-name', 'Ad')).resolves.toMatchObject({ actualValue: 'Ad', focused: true });
+  await expect(new GeckoBrowser(shadowPage()).fill('ctx', 'settings-widget >>> #display-name', 'Ad')).resolves.toMatchObject({ actualValue: 'Ad', focused: true });
 });
 
 test('field_state does not report a shadow input as covered by its own host', async () => {
-  const state = await new ZenBrowser(shadowPage()).fieldState('ctx', 'settings-widget >>> #display-name');
+  const state = await new GeckoBrowser(shadowPage()).fieldState('ctx', 'settings-widget >>> #display-name');
   expect(state).toMatchObject({ covered: false, coveredBy: null, editable: true });
 });

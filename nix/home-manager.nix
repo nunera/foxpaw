@@ -12,7 +12,7 @@ let
 in
 {
   options.programs.foxpaw = {
-    enable = mkEnableOption "foxpaw, which lets AI agents and programs drive Zen or Firefox over WebDriver BiDi";
+    enable = mkEnableOption "foxpaw, which lets AI agents and programs drive Firefox and other Gecko browsers over WebDriver BiDi";
 
     package = mkOption {
       type = types.package;
@@ -24,10 +24,10 @@ in
     browser = mkOption {
       type = types.nullOr (types.either types.package types.str);
       default = null;
-      example = lib.literalExpression "config.programs.zen-browser.finalPackage";
+      example = lib.literalExpression "pkgs.firefox";
       description = ''
         Browser `foxpaw launch` starts (FIREFOX_BIDI_BROWSER): a package (its main program) or an executable path.
-        Unset, foxpaw takes the first Zen or Firefox on PATH.
+        Unset, foxpaw takes the first Firefox or other Gecko browser on PATH.
       '';
     };
 
@@ -61,7 +61,7 @@ in
       type = types.bool;
       default = false;
       description = ''
-        Install the `zen_browser` tool for oh-my-pi as ~/.omp/agent/extensions/foxpaw.ts. Remove any other copy of
+        Install the `foxpaw` tool for oh-my-pi as ~/.omp/agent/extensions/foxpaw.ts. Remove any other copy of
         the extension (an older zen-browser.ts symlink, `omp plugin` installs) so the tool registers once.
       '';
     };
@@ -81,7 +81,7 @@ in
     };
 
     home.file.".omp/agent/extensions/foxpaw.ts" = mkIf cfg.omp.enable {
-      source = "${cfg.package}/lib/foxpaw/extension/zen-browser.ts";
+      source = "${cfg.package}/lib/foxpaw/extension/foxpaw.ts";
     };
   };
 }

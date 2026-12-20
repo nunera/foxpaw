@@ -86,7 +86,7 @@ stdenvNoCC.mkDerivation {
     $out/bin/foxpaw help | grep -q 'foxpaw launch\|launch \['
     $out/bin/foxpaw autoconfig print | grep -q FOXPAW_REMOTE_CONTROL
     # The omp extension must load from the store: every import, relative or from node_modules, resolves.
-    ${lib.getExe bun} build $out/lib/foxpaw/extension/zen-browser.ts --target bun \
+    ${lib.getExe bun} build $out/lib/foxpaw/extension/foxpaw.ts --target bun \
       --external @oh-my-pi/pi-coding-agent --outfile $TMPDIR/extension.js > /dev/null
     runHook postInstallCheck
   '';
@@ -94,7 +94,7 @@ stdenvNoCC.mkDerivation {
   passthru = { inherit nodeModules; };
 
   meta = {
-    description = "Let AI agents and programs drive Zen or Firefox over WebDriver BiDi";
+    description = "Let AI agents and programs drive Firefox and other Gecko browsers over WebDriver BiDi";
     homepage = "https://github.com/nunera/foxpaw";
     license = lib.licenses.mit;
     mainProgram = "foxpaw";

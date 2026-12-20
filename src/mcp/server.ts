@@ -4,7 +4,7 @@ import type { BrowserTool, ToolParams } from '../tool/core.ts';
 
 /**
  * The Model Context Protocol (JSON-RPC 2.0) side of `foxpaw mcp`, independent of the transport: stdio.ts and http.ts
- * feed it one parsed message at a time per session and write back what it returns. It serves one tool, zen_browser.
+ * feed it one parsed message at a time per session and write back what it returns. It serves one tool, foxpaw.
  */
 export const PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'] as const;
 export const LATEST_PROTOCOL_VERSION = PROTOCOL_VERSIONS[0];
@@ -62,7 +62,7 @@ export function createMcpServer(tool: BrowserTool): McpServer {
           protocolVersion,
           capabilities: { tools: { listChanged: false } },
           serverInfo: { name: 'foxpaw', title: 'foxpaw', version: packageJson.version },
-          instructions: 'foxpaw drives the user\'s signed-in Zen or Firefox through the zen_browser tool. Call it with action "tabs" first; "launch" starts a browser foxpaw can drive if none is running.',
+          instructions: 'foxpaw drives the user\'s signed-in Firefox (or another Gecko browser such as Zen) through the foxpaw tool. Call it with action "tabs" first; "launch" starts a browser foxpaw can drive if none is running.',
         };
       }
       case 'ping': return {};

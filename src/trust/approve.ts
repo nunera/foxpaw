@@ -47,9 +47,12 @@ export const runProgram: Runner = (command, args, options = {}) => {
   return promise;
 };
 
-/** One line of at most `max` characters, for prompts that must fit on a phone screen. */
+/**
+ * One line of at most `max` characters, for prompts that must fit on a phone screen. Page-supplied text can't add
+ * lines (fake "Site:" rows) or reorder what you read with bidirectional controls.
+ */
 const clip = (text: string, max = 80) => {
-  const line = text.replace(/\s+/g, ' ').trim();
+  const line = text.replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '').replace(/\s+/g, ' ').trim();
   return line.length > max ? `${line.slice(0, max - 1)}…` : line;
 };
 

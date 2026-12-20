@@ -9,7 +9,7 @@ import { serveStdio } from './stdio.ts';
 export const MCP_USAGE = 'Usage: foxpaw mcp [--http [--port N]]';
 
 /**
- * `foxpaw mcp`: serve the zen_browser tool to MCP hosts, over stdio (default) or Streamable HTTP on 127.0.0.1
+ * `foxpaw mcp`: serve the foxpaw tool to MCP hosts, over stdio (default) or Streamable HTTP on 127.0.0.1
  * (`--http`, port 9224 unless `--port`; 0 picks a free one). Logs go to stderr only.
  */
 export async function runMcp(args: string[]): Promise<void> {
