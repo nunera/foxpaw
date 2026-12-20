@@ -195,7 +195,8 @@ export async function formSchema(evaluate: Evaluator, frame: FrameRef, root?: st
           id: element.id || null,
           kind: input?.type || (select ? 'select' : element instanceof HTMLTextAreaElement ? 'textarea' : 'contenteditable'),
           label: label(element),
-          value: input?.type === 'checkbox' || input?.type === 'radio' ? input.checked : (element.value ?? element.textContent ?? ''),
+          // A custom element's value lives on the page side, out of the sandbox's view; it is read from there explicitly.
+          value: input?.type === 'checkbox' || input?.type === 'radio' ? input.checked : (element.value ?? (element.localName.includes('-') && ['string', 'number', 'boolean'].includes(typeof element.wrappedJSObject?.value) ? element.wrappedJSObject.value : undefined) ?? element.textContent ?? ''),
           required: Boolean('required' in element && element.required) || element.getAttribute('aria-required') === 'true',
           disabled,
           ...(input?.type === 'checkbox' || input?.type === 'radio' ? { checked: input.checked } : {}),
@@ -237,7 +238,8 @@ export type PageNode = {
   childContext?: string;
   contentOffset?: { x: number; y: number };
 };
-export type FrameNodes = { nodes: PageNode[]; truncated: boolean };
+/** `closedHosts`: selectors of elements whose content is probably in a closed shadow root and could not be read. */
+export type FrameNodes = { nodes: PageNode[]; truncated: boolean; closedHosts?: string[] };
 export const IDENTITY_NAME_LENGTH = 200;
 
 /** Handle identity check: same tag and role, and the same accessible name as far as it was recorded. */
@@ -346,10 +348,19 @@ export const pageNodesFunction = `options => {
   })();
   const nodes = [];
   let truncated = false;
+  // A custom element left at the default display: inline, with no light DOM and no open shadow root, still has a size:
+  // only a shadow tree can draw that, so its content is in a closed shadow root, which nothing outside the page's own
+  // script can read. Reported, never guessed at. A block-level host with a set size can't be told from an empty box,
+  // so it isn't reported. foxpaw's own overlays (foxpaw-*) aren't the page's.
+  const closedHosts = [];
   const visit = (element, depth, inText) => {
     if (truncated || SKIP.has(element.tagName) || element.getAttribute('aria-hidden') === 'true') return;
     const style = getComputedStyle(element);
     if (!element.getClientRects().length && style.display !== 'contents') return;
+    if (element.localName.includes('-') && !element.localName.startsWith('foxpaw-') && style.display === 'inline' && !element.shadowRoot && !element.childElementCount && !element.textContent.trim()) {
+      const box = element.getBoundingClientRect();
+      if (box.width > 0 && box.height > 0 && closedHosts.length < 20) closedHosts.push(css(element));
+    }
     let kind = displayRole(element);
     // A label's text is already its control's name.
     if (!kind && !inText && ownText(element) && !(element instanceof HTMLLabelElement && element.control)) kind = 'text';
@@ -384,5 +395,5 @@ export const pageNodesFunction = `options => {
     for (const child of element.children) visit(child, childDepth, childInText);
   };
   for (const scope of scopes) visit(scope, 0, false);
-  return { nodes, truncated };
+  return { nodes, truncated, closedHosts };
 }`;

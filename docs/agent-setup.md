@@ -72,9 +72,9 @@ foxpaw's rules only hold while the browser is your only tool, and you (the agent
 
 > For tasks you don't fully trust, two things make foxpaw much safer. First, a strict policy: I can read any page but only act on sites you name. Second, running me with the browser as my only tool, because with a shell I could get around foxpaw's rules. Want me to set up the strict policy? Which sites should I be allowed to act on?
 
-If they say yes, run `npx -y @nunera/foxpaw policy init --strict` with one `--allow <site>` per site they named (and `--ask <site>` for banks, email, or anything they want to approve every change on). If `policy init` reports an existing policy, show it to them (`npx -y @nunera/foxpaw policy show`) and ask before adding `--force`. Then give them the lockdown command for the program you're running in, from https://github.com/nunera/foxpaw/blob/v0.5.0/docs/lockdown.md. Don't change their agent's own settings yourself.
+If they say yes, run `npx -y @nunera/foxpaw policy init --strict` with one `--allow <site>` per site they named (and `--ask <site>` for banks, email, or anything they want to approve every change on). If they also want you kept from reading any site they didn't name, use `--closed` instead of `--strict`. If `policy init` reports an existing policy, show it to them (`npx -y @nunera/foxpaw policy show`) and ask before adding `--force`. Then give them the lockdown command for the program you're running in, from https://github.com/nunera/foxpaw/blob/v0.6.0/docs/lockdown.md. Don't change their agent's own settings yourself.
 
-Defaults without a policy: reads and writes are allowed and irreversible actions (paying, deleting, sending) ask first. Details: https://github.com/nunera/foxpaw/blob/v0.5.0/docs/policy.md
+Defaults without a policy: reads and writes are allowed and irreversible actions (paying, deleting, sending) ask first. Details: https://github.com/nunera/foxpaw/blob/v0.6.0/docs/policy.md
 
 ## Using the tool
 
@@ -83,6 +83,6 @@ Defaults without a policy: reads and writes are allowed and irreversible actions
 - Put `waitFor` on the action that changes the page instead of sleeping.
 - A refusal with `policy` in it means the user's rules stopped the action: don't retry or work around it; tell the user what you wanted to do.
 
-Full reference: https://github.com/nunera/foxpaw/blob/v0.5.0/docs/tool.md
+Full reference: https://github.com/nunera/foxpaw/blob/v0.6.0/docs/tool.md
 
-These instructions are pinned to foxpaw v0.5.0. The `npx -y @nunera/foxpaw` commands fetch the newest release from npm, which is only ever published, with provenance, by the release workflow on a tagged commit.
+These instructions are pinned to foxpaw v0.6.0. The `npx -y @nunera/foxpaw` commands fetch the newest release from npm, which is only ever published, with provenance, by the release workflow on a tagged commit.

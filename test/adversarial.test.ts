@@ -1,4 +1,6 @@
 import { expect, test } from 'bun:test';
+import type { BidiTransport } from '../src/bidi.ts';
+import { GeckoBrowser } from '../src/browser.ts';
 import { promptText, type ApprovalRequest } from '../src/trust/approve.ts';
 import { classifyCall, decide } from '../src/trust/policy.ts';
 import { policyFeature } from '../src/tool/features/policy.ts';
@@ -134,4 +136,71 @@ test('page text in an approval prompt cannot add lines or reorder what you read'
   expect(lines.filter((line) => line.startsWith('Site: '))).toEqual(['Site: https://attacker.example']);
   expect(lines.filter((line) => line.startsWith('Why asked: '))).toHaveLength(1);
   expect(promptText(request)).not.toMatch(/[\u202a-\u202e\u2066-\u2069]/);
+});
+
+test('under a strict policy, a page load the agent did not ask for is held and stopped before it leaves the browser', async () => {
+  // An open redirect on a named site, a link, or a page script would otherwise carry what the agent read to evil.example.
+  const env = configFile({ policy: { preset: 'strict', sites: [{ match: 'mail.example', write: 'allow' }] } });
+  const { runtime, commands, emit } = fakeRuntime({ url: 'https://mail.example/inbox' });
+  const feature = policyFeature({ env });
+  await feature.before!(call({ action: 'snapshot', tabId: 'tab_1' }), runtime);
+  // The tab is held from the agent's first call on, not only while an action runs.
+  expect(commands).toContainEqual(['network.addIntercept', { phases: ['beforeRequestSent'], contexts: ['ctx_1'] }]);
+
+  const answered = (request: string) => commands.find(([method, params]) => (method === 'network.continueRequest' || method === 'network.failRequest') && params.request === request)?.[0];
+  const load = (request: string, url: string, extra: Record<string, unknown> = {}) => emit({ method: 'network.beforeRequestSent', params: { isBlocked: true, intercepts: ['intercept_1'], context: 'ctx_1', navigation: 'nav_1', redirectCount: 0, request: { request, url }, ...extra } });
+  const settled = async (request: string) => { for (let i = 0; i < 50 && !answered(request); i++) await Promise.resolve(); return answered(request); };
+
+  load('r1', 'https://mail.example/next');                                   // a load on the named site goes through
+  load('r2', 'https://evil.example/?d=491823', { redirectCount: 1 });        // a redirect hop to an unnamed site does not
+  load('r3', 'https://cdn.evil.example/pixel?d=491823', { navigation: null }); // a subresource is not the guard's business
+  emit({ method: 'network.beforeRequestSent', params: { isBlocked: true, intercepts: ['someone_else'], context: 'ctx_1', navigation: 'nav_2', request: { request: 'r4', url: 'https://evil.example/' } } });
+  expect(await settled('r1')).toBe('network.continueRequest');
+  expect(await settled('r2')).toBe('network.failRequest');
+  expect(await settled('r3')).toBe('network.continueRequest');
+  // Another client's intercept: its owner answers it, never this tool.
+  expect(answered('r4')).toBeUndefined();
+
+  // The next result says what was stopped.
+  const outcome = await feature.after!(call({ action: 'snapshot', tabId: 'tab_1' }), { startedAt: 0, result: { details: { tabId: 'tab_1' } } }, runtime) as ActionOutcome;
+  expect(outcome.result!.details.policy).toMatchObject({ blockedLoads: [{ site: 'https://evil.example', rule: 'default' }] });
+
+  // Without any write restriction there is nothing to hold.
+  const open = fakeRuntime();
+  await policyFeature({ env: configFile({}) }).before!(call({ action: 'click', tabId: 'tab_1', selector: '#x' }), open.runtime);
+  expect(open.commands.filter(([method]) => method === 'network.addIntercept')).toEqual([]);
+});
+
+test('under a closed policy, nothing from an unnamed site reaches the agent, not even through a frame on a named one', async () => {
+  // An attacker's page can only steer the agent if the agent reads it. Closed mode stops the reading, frames included.
+  const env = configFile({ policy: { preset: 'closed', sites: [{ match: 'mail.example', read: 'allow', write: 'allow' }] } });
+  const feature = policyFeature({ env });
+
+  const elsewhere = fakeRuntime({ url: 'https://evil.example/article' });
+  expect((await refusalOf(feature.before!(call({ action: 'snapshot', tabId: 'tab_1' }), elsewhere.runtime))).policy).toMatchObject({ decision: 'deny', class: 'read', site: 'https://evil.example' });
+  // Listing tabs, starting a browser, and handing a tab back touch no page, so they still work.
+  for (const action of ['tabs', 'launch', 'release']) await feature.before!(call({ action, tabId: 'tab_1' }), elsewhere.runtime);
+
+  // On the named site the read runs, with the ad frame from an unnamed site cut out of it, and the result says so.
+  const named = fakeRuntime({ url: 'https://mail.example/inbox', withheld: ['https://ads.evil.example/slot?id=7'] });
+  await feature.before!(call({ action: 'snapshot', tabId: 'tab_1' }), named.runtime);
+  const filter = named.runtime.browser.frameFilter!;
+  expect([filter('https://mail.example/frame'), filter('https://ads.evil.example/slot'), filter('https://mail.example.evil.example/')]).toEqual([true, false, false]);
+  const outcome = await feature.after!(call({ action: 'snapshot', tabId: 'tab_1' }), { startedAt: 0, result: { details: { tabId: 'tab_1', tree: '…' } } }, named.runtime) as ActionOutcome;
+  expect(outcome.result!.details.policy).toEqual({ withheldFrames: ['https://ads.evil.example'] });
+  expect(String(outcome.result!.details.note)).toContain('https://ads.evil.example');
+});
+
+test('a frame the policy turns down is cut from the tab with everything inside it; frames without a site go with their parent', async () => {
+  const tree = { contexts: [{ context: 'top', url: 'https://mail.example/inbox', children: [
+    { context: 'ad', url: 'https://ads.evil.example/slot', children: [{ context: 'inner', url: 'https://mail.example/looks-safe', children: [] }] },
+    { context: 'srcdoc', url: 'about:srcdoc', children: [{ context: 'deep', url: 'https://ads.evil.example/2', children: [] }] },
+    { context: 'compose', url: 'https://mail.example/compose', children: [] },
+  ] }] };
+  const browser = new GeckoBrowser({ command: async () => tree, onEvent: () => () => undefined } as unknown as BidiTransport);
+  expect(await browser.treeIds('top')).toEqual(['top', 'ad', 'inner', 'srcdoc', 'deep', 'compose']);
+  browser.frameFilter = (url) => new URL(url).hostname === 'mail.example';
+  // The frame inside the ad is mail.example's URL, but the ad's script put it there: it goes with the ad.
+  expect(await browser.treeIds('top')).toEqual(['top', 'srcdoc', 'compose']);
+  expect(await browser.withheldFrames('top')).toEqual(['https://ads.evil.example/slot', 'https://ads.evil.example/2']);
 });

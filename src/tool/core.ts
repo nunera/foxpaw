@@ -69,6 +69,8 @@ export type ToolFeature = {
   after?(call: ActionCall, outcome: ActionOutcome, runtime: ToolRuntime): Promise<ActionOutcome | void>;
   /** The container (user context) `open` puts new tabs in, unless `isolation: "test"`; the first feature with one wins. */
   space?(runtime: ToolRuntime): Promise<{ userContext: string; name: string } | undefined>;
+  /** A tab `open` just created, before its first page load (the policy guards it). */
+  opened?(contextId: string, runtime: ToolRuntime): Promise<void>;
   shutdown?(): Promise<void>;
 };
 export type BrowserToolOptions = { client?: BidiTransport; features?: ToolFeature[] };
@@ -536,7 +538,9 @@ export function createBrowserTool(z: typeof Zod, options: BrowserToolOptions = {
             } else {
               let space: { userContext: string; name: string } | undefined;
               for (const feature of features) if ((space = await feature.space?.(runtime))) break;
-              const opened = await browser.openWithOutcome(params.url, context.id, space?.userContext);
+              const opened = await browser.openWithOutcome(params.url, context.id, space?.userContext, async (created) => {
+                for (const feature of features) await feature.opened?.(created, runtime);
+              });
               const openedTabId = tabId(opened.context.id);
               if (space) tabIsolation.set(openedTabId, 'space');
               details = {
@@ -675,7 +679,8 @@ export function createBrowserTool(z: typeof Zod, options: BrowserToolOptions = {
           } else if (params.action === 'evaluate') {
             if (!params.expression) throw new Error('evaluate requires expression');
             const guard = browser.promptOpened(context.id);
-            const evaluation = browser.evaluateValue(context.id, params.expression, timeout);
+            // The agent's own script runs in the page itself, where page script lives; foxpaw's run in a sandbox.
+            const evaluation = browser.evaluateValue(context.id, params.expression, timeout, 'page');
             try {
               details = await Promise.race([
                 evaluation.then((value) => ({ tabId: currentTabId, value })),

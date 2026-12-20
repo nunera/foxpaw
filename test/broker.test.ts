@@ -165,3 +165,35 @@ test('opens the session at start when asked, with no client connected', async ()
     await broker.shutdown();
   }
 });
+
+test('a held request goes only to the client whose intercept holds it, and fails closed when that client leaves', async () => {
+  let emit: ((event: BidiEvent) => void) | undefined;
+  const sent: Array<[string, JsonObject]> = [];
+  const broker = await createBroker(upstreamWith({
+    onEvent: (listener) => { emit = listener; return () => {}; },
+    command: async (method, params = {}) => { sent.push([method, params]); return method === 'network.addIntercept' ? { intercept: 'icpt-a' } : {}; },
+  }), 0, { token: TOKEN });
+  try {
+    const owner = await connect(broker.port);
+    const other = await connect(broker.port);
+    owner.socket.send(JSON.stringify({ id: 1, kind: 'command', method: 'network.addIntercept', params: { phases: ['beforeRequestSent'] } }));
+    await until(() => owner.messages.length === 1);
+    const held = { method: 'network.beforeRequestSent', params: { isBlocked: true, intercepts: ['icpt-a'], request: { request: 'req-1', url: 'https://evil.example/?d=1' } } };
+    emit!(held);
+    await until(() => owner.messages.length === 2);
+    expect(owner.messages[1]).toMatchObject({ kind: 'event', method: 'network.beforeRequestSent' });
+    // The other client never sees it, so it can't let through a request the owner means to stop.
+    expect(other.messages).toEqual([]);
+
+    owner.socket.close();
+    await until(() => sent.some(([method]) => method === 'network.removeIntercept'));
+    expect(sent).toContainEqual(['network.failRequest', { request: 'req-1' }]);
+    expect(sent).toContainEqual(['network.removeIntercept', { intercept: 'icpt-a' }]);
+    // A request the departed client's intercept still catches is failed by the broker.
+    emit!({ method: 'network.beforeRequestSent', params: { isBlocked: true, intercepts: ['icpt-a'], request: { request: 'req-2', url: 'https://evil.example/' } } });
+    await until(() => sent.some(([method, params]) => method === 'network.failRequest' && params.request === 'req-2'));
+    other.socket.close();
+  } finally {
+    await broker.shutdown();
+  }
+});

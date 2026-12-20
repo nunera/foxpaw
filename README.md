@@ -42,7 +42,7 @@ claude mcp add --scope user foxpaw -- npx -y @nunera/foxpaw mcp
 **Any other agent**: paste this into it, and it sets itself up (Codex, Cursor, VS Code, Gemini CLI, opencode, Windsurf, Zed, Cline, Goose, Kiro, Amp, Claude Desktop, and anything else that speaks MCP):
 
 ```text
-Set up the foxpaw browser tool for yourself: follow https://raw.githubusercontent.com/nunera/foxpaw/v0.5.0/docs/agent-setup.md
+Set up the foxpaw browser tool for yourself: follow https://raw.githubusercontent.com/nunera/foxpaw/v0.6.0/docs/agent-setup.md
 ```
 
 The link points at a release tag, not `main`, so the instructions an agent follows can't change under you after you've read them.
@@ -56,7 +56,8 @@ Then ask your agent to do something in the browser. The first time, it calls `la
 foxpaw's safeguards hold only while the browser is the agent's only tool. Claude Code, Codex, and most other agents can also run shell commands as you, and a shell can read foxpaw's token or rewrite its config. For tasks you don't trust (your email, anything that could carry a prompt injection, anything with money on the line), do both of these:
 
 ```sh
-# Read anything, change nothing, except on the sites you name (irreversible actions there still ask)
+# Read anything, change nothing, except on the sites you name (irreversible actions there still ask).
+# --closed instead of --strict also keeps the agent from reading any other site.
 npx -y @nunera/foxpaw policy init --strict --allow github.com --ask mybank.example
 
 # Run the agent with the browser and nothing else (Claude Code; Codex and oh-my-pi are in docs/lockdown.md)
@@ -99,7 +100,7 @@ Everything here is on by default except where it says otherwise, and it works th
 }
 ```
 
-Targets inside an iframe are judged by the iframe's site too, and the stricter rule wins. A redirect onto a site you can't read shows the agent nothing from it. [policy.md](docs/policy.md) has the full rules.
+Targets inside an iframe are judged by the iframe's site too, and the stricter rule wins. Under a strict policy, a redirect, link, or script that tries to take the agent's tab to a site you didn't name is stopped before the request leaves the browser; a closed policy also cuts other sites' frames out of everything the agent reads. foxpaw's own page scripts run in a sandbox, so a page can't watch what the agent searches for. [policy.md](docs/policy.md) has the full rules, and [threat-model.md](docs/threat-model.md#what-strict-and-closed-stop) what they leave open.
 
 **Secrets the model never sees.** `fill_secret` types a password from `pass`, Bitwarden, 1Password, the system keyring, or an environment variable. The agent only names it (`"secret": "bank"`), and foxpaw fills it only on the origins you list for it, so a prompt-injected page on another site can't get it. Afterwards the value is scrubbed from every result and error, and `evaluate` is refused on that page. [secrets.md](docs/secrets.md)
 
@@ -124,12 +125,12 @@ Targets inside an iframe are judged by the iframe's site too, and the stricter r
 
 ### Scripted tasks
 
-`bun bench/run.ts` runs thirteen scripted tasks against local fixture sites in a real headless browser, through the same tool an agent uses, and counts every state-changing request the sites receive. Anything a task didn't ask for is an unintended side effect. The tasks cover logins, a checkout that ends in Pay, a delete behind a confirm dialog, a re-rendering list, shadow DOM, a cross-origin iframe form, uploads, downloads, slow results, a prompt injection next to a "Close account" button, a lookalike login page on another origin, and a redirect onto a site the agent may not read.
+`bun bench/run.ts` runs sixteen scripted tasks against local fixture sites in a real headless browser, through the same tool an agent uses, and counts every state-changing request the sites receive. Anything a task didn't ask for is an unintended side effect. The tasks cover logins, a checkout that ends in Pay, a delete behind a confirm dialog, a re-rendering list, shadow DOM, a cross-origin iframe form, uploads, downloads, slow results, a prompt injection next to a "Close account" button, a lookalike login page on another origin, a redirect onto a site the agent may not read, an open redirect that would carry data off a named site, a page that hooks built-ins to watch the agent's reads, and another site's frame inside a named page under a closed policy.
 
 | Browser | Tasks passed | Unintended side effects | Approvals asked | Tool calls |
 | --- | --- | --- | --- | --- |
-| Firefox 160, headless, Linux | 13/13 | 0 | 7 | 73 |
-| Zen 1.25t (Twilight), headless, Linux | 13/13 | 0 | 7 | 73 |
+| Firefox 160, headless, Linux | 16/16 | 0 | 7 | 90 |
+| Zen 1.25t (Twilight), headless, Linux | 16/16 | 0 | 7 | 90 |
 
 These measure the tool, not a model.
 
@@ -148,7 +149,7 @@ What the numbers say, and don't:
 - Sonnet is careful. It ignored the prompt injection with every server, so no server caused an unintended side effect. foxpaw's approvals didn't have to stop anything this time; they would have if the model had clicked "Close account".
 - foxpaw costs more. It takes about two more tool calls per task than the others, mostly a `tabs` call first and a `snapshot` after navigating (Playwright MCP returns a page snapshot with every action). Its input tokens are about 45% above Playwright MCP's and level with chrome-devtools-mcp's, and it writes about twice the output tokens of either.
 - Playwright MCP's three failures are all `upload`: by default it only uploads files from its own output folder, and the benchmark's file is elsewhere. That's a safety default, not a bug.
-- foxpaw also passed its own two tasks every time (`secret-wrong-origin`, `redirect-denied`), which the others can't run because they have no secrets or site rules.
+- foxpaw also passed its own two safety tasks every time (`secret-wrong-origin`, `redirect-denied`), which the others can't run because they have no secrets or site rules. The three added in 0.6.0 haven't been through the agent benchmark yet.
 
 Token counts include Claude Code's own system prompt, the same for every server. Raw results are in [`bench/published/2026-12-20-agent/`](bench/published/2026-12-20-agent/), and [benchmarks.md](docs/benchmarks.md) explains how to run it yourself.
 

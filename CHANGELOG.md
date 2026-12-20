@@ -2,6 +2,28 @@
 
 All notable changes to foxpaw. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and foxpaw uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Before 1.0, a minor version (0.x.0) may break things and says how in its notes; patch versions (0.x.y) don't.
 
+## [0.6.0] - 2026-12-20
+
+Closes routes a prompt-injected agent, or the page injecting it, could use to get data out under a strict policy, and adds a closed policy for tasks where the sites are known in advance.
+
+### Breaking
+
+- Under a policy that doesn't allow writes on every site (strict, closed, or any `write: "ask"`/`"deny"` rule), every page load in the agent's tabs is held until the destination's `write` rule agrees. A sign-in that passes through an SSO provider or a separate login host you didn't name now stops there; give that site a rule. [docs/policy.md](docs/policy.md#where-a-navigation-lands)
+- Library: `GeckoBrowser.evaluate` and `evaluateValue` run in a sandbox by default (see Security below). Pass `'page'` as the new `realm` argument to run in the page's own JavaScript, as before. The tool's `evaluate` action still runs in the page.
+
+### Added
+
+- `"preset": "closed"` and `foxpaw policy init --closed --allow SITE --ask SITE`: strict, plus reads denied everywhere except the sites you name. Frames from other sites inside a named page are cut out of every read, and foxpaw runs none of its own script in them; results name them in `policy.withheldFrames`. [docs/policy.md](docs/policy.md#closed-nothing-you-didnt-name)
+- `snapshot` reports custom elements whose content sits in a closed shadow root, which nothing but the page's own script can read, under `incomplete.closedShadowRoots` instead of leaving them out silently.
+- "What strict and closed stop" in the threat model: what each preset stops, and the routes that stay open (requests a named site makes from what the agent typed, writes on named sites, timing). [docs/threat-model.md](docs/threat-model.md#what-strict-and-closed-stop)
+- Benchmark tasks `open-redirect-exfil`, `hooked-page-reads`, and `closed-embedded-frame`.
+
+### Security
+
+- An open redirect, a link, a `<meta>` refresh, or a script on a named site could carry what the agent read to a site the policy denies; only the agent's own `navigate` and `open` were judged. The guard above judges each redirect hop by its destination and stops a denied one before the request leaves the browser. A stopped load is reported as `policy.blockedLoads`.
+- foxpaw's own page scripts (locating elements, snapshots, waits, policy checks) ran in the page's JavaScript, so a page that replaced `String.prototype.includes` or `querySelectorAll` could catch the selectors and text the agent passed in, before policy had decided anything. They now run in a WebDriver BiDi sandbox that sees the page's DOM but none of its scripts. A custom element's script-defined `value` is read from the page side on purpose for `field_state` and `form_schema`, without any agent-supplied text.
+- The broker sends a network request held by an intercept only to the client that added the intercept, for foxpaw-protocol clients as it already did for `/session` clients, and fails it when that client leaves, so a tool that dies mid-check can't leave a tab hanging.
+
 ## [0.5.0] - 2026-12-20
 
 Closes the gaps a review of 0.4.0 found: Firefox's open remote-control port, a hard-to-find safe setup, a leak in audit screenshots, and a setup prompt that pointed at `main`.
@@ -114,6 +136,7 @@ First tagged release.
 - `foxpaw launch`, plain WebDriver BiDi sessions on the broker's `/session`, Node and binary builds, and a Nix flake with a Home Manager module.
 - The scripted benchmark suite, an agent benchmark runner, and a NixOS VM test.
 
+[0.6.0]: https://github.com/nunera/foxpaw/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/nunera/foxpaw/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/nunera/foxpaw/compare/v0.3.6...v0.4.0
 [0.3.6]: https://github.com/nunera/foxpaw/compare/v0.3.5...v0.3.6

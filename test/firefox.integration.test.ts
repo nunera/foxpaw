@@ -21,16 +21,17 @@ test.skipIf(!runIntegration)('drives semantic, frame, lifecycle, stale-node, and
     expect(await browser.locator(context, 'textbox', 'Search')).toBe('#q');
     expect(await browser.locator(context, 'textbox', 'Aria search')).toBe('#aria-input');
     await browser.fill(context, '#q', 'native input');
-    expect(await browser.evaluateValue(context, 'q.value')).toBe('native input');
+    // foxpaw's scripts run in a sandbox, which sees the DOM but not the page's globals (named elements like `q` included).
+    expect(await browser.evaluateValue(context, 'document.getElementById("q").value')).toBe('native input');
 
     await browser.check(context, '#c', true);
-    expect(await browser.evaluateValue(context, 'c.checked')).toBe(true);
+    expect(await browser.evaluateValue(context, 'document.getElementById("c").checked')).toBe(true);
     await browser.doubleClick(context, '#b');
-    expect(await browser.evaluateValue(context, 'b.dataset.clicks')).toBe('2');
+    expect(await browser.evaluateValue(context, 'document.getElementById("b").dataset.clicks')).toBe('2');
     await browser.hover(context, '#hover');
-    expect(await browser.evaluateValue(context, 'hover.dataset.hovered')).toBe('1');
+    expect(await browser.evaluateValue(context, 'document.getElementById("hover").dataset.hovered')).toBe('1');
     await browser.drag(context, '#hover', '#drop');
-    expect(await browser.evaluateValue(context, 'drop.dataset.dropped')).toBe('1');
+    expect(await browser.evaluateValue(context, 'document.getElementById("drop").dataset.dropped')).toBe('1');
 
     const shadow = await browser.resolveLocator(context, { role: 'button', name: 'Shadow button' });
     expect(shadow.selector).toBe('#host >>> #shadow');
@@ -42,7 +43,7 @@ test.skipIf(!runIntegration)('drives semantic, frame, lifecycle, stale-node, and
     expect(await browser.locator(child.context, 'button', 'Inside frame')).toBe('#inside');
 
     const before = await browser.elementId(context, '#rerender');
-    await browser.evaluateValue(context, `rerender.replaceWith(Object.assign(document.createElement('button'), { id: 'rerender', textContent: 'Rerendered' }))`);
+    await browser.evaluateValue(context, `document.getElementById('rerender').replaceWith(Object.assign(document.createElement('button'), { id: 'rerender', textContent: 'Rerendered' }))`);
     expect(await browser.elementId(context, '#rerender')).not.toBe(before);
     await browser.waitFor(context, '#late');
 
@@ -104,14 +105,15 @@ test.skipIf(!runIntegration)('keeps inspected no-ID form controls bound to their
     const records = [];
     for (const item of snapshot) records.push({ ...item, nodeId: await browser.elementId(page.id, item.selector) });
 
-    const values = ['Example', 'Workspace', 'fixture@example.test', 'LocalOnly-2026!'];
+    // Password fields are left out of the interactive snapshot (fill_secret fills them), so this one stays empty.
+    const values = ['Example', 'Workspace', 'fixture@example.test'];
     for (const [index, record] of records.entries()) {
       const resolved = await browser.resolveLocator(page.id, { css: record.selector, role: record.role ?? undefined, name: record.name ?? undefined, frame });
       expect(await browser.elementId(page.id, resolved.selector)).toBe(record.nodeId);
       expect(resolved.identity).toEqual({ tag: record.tag, role: record.role, name: record.name });
       if (record.tag === 'input') await browser.fill(page.id, resolved.selector, values[index]!);
     }
-    expect(await evaluate(page.id, '[...document.querySelectorAll("input")].map(input => input.value)')).toEqual(values);
+    expect(await evaluate(page.id, '[...document.querySelectorAll("input")].map(input => input.value)')).toEqual([...values, '']);
     expect((await browser.contexts()).some(context => context.id === page.id)).toBe(true);
   } finally {
     if (userContext) await browser.removeUserContext(userContext);
@@ -166,8 +168,9 @@ test.skipIf(!runIntegration)('awaits Zone.js promises and refuses pointer input 
     context = (await browser.open(`data:text/html,${encodeURIComponent(html)}`, reference.id)).id;
 
     // Page-side timers keep the promise pending across the BiDi round trip; an already-settled value would not prove awaiting.
-    expect(await browser.evaluateValue(context, 'new Promise(resolve => setTimeout(() => resolve(42), 50))')).toBe(42);
-    expect(await browser.evaluateValue(context, 'var zoneProbe = 6; zoneProbe * 7')).toBe(42);
+    // This is the agent's own `evaluate`, which runs in the page, next to the replaced Promise.
+    expect(await browser.evaluateValue(context, 'new Promise(resolve => setTimeout(() => resolve(42), 50))', undefined, 'page')).toBe(42);
+    expect(await browser.evaluateValue(context, 'var zoneProbe = 6; zoneProbe * 7', undefined, 'page')).toBe(42);
     await browser.evaluateValue(context, "setTimeout(() => document.querySelector('main').insertAdjacentHTML('beforeend', '<p id=late>late</p>'), 100), true");
     await expect(browser.waitFor(context, '#late', 2_000)).resolves.toBeUndefined();
 
@@ -176,7 +179,7 @@ test.skipIf(!runIntegration)('awaits Zone.js promises and refuses pointer input 
     await expect(browser.click(context, resolved.selector, resolved.identity)).rejects.toThrow('Target changed');
     await browser.evaluateValue(context, "document.querySelector('main').insertAdjacentHTML('beforeend', '<button class=option>A</button>'), true");
     await expect(browser.click(context, resolved.selector, resolved.identity)).rejects.toThrow('found 2');
-    expect(await browser.evaluateValue(context, 'window.clicks ?? 0')).toBe(0);
+    expect(await browser.evaluateValue(context, 'window.clicks ?? 0', undefined, 'page')).toBe(0);
   } finally {
     if (context) await browser.close(context).catch(() => undefined);
     await client.close();

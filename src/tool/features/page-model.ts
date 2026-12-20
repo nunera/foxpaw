@@ -4,7 +4,8 @@ import type { ToolRuntime } from '../core.ts';
 
 /** A node of any frame of a tab. Depth counts across frames: a child frame's nodes nest under its iframe's line. */
 export type TabNode = PageNode & { frame: FrameRef; frameUrl: string; /** In the top-level viewport. */ viewBox: Box };
-export type TabPage = { top: FrameInfo; /** Frames that were read, top first. */ frames: FrameInfo[]; nodes: TabNode[]; truncated: boolean };
+/** `closedHosts`: elements whose content is probably in a closed shadow root, which can't be read (see pageNodesFunction). */
+export type TabPage = { top: FrameInfo; /** Frames that were read, top first. */ frames: FrameInfo[]; nodes: TabNode[]; truncated: boolean; closedHosts: Array<{ selector: string; frameUrl: string }> };
 
 /**
  * Reads a tab's meaningful nodes across all its frames: the top document, then each child frame (same- or
@@ -19,6 +20,7 @@ export async function readTab(browser: Pick<GeckoBrowser, 'frames' | 'pageNodes'
   const read: FrameInfo[] = [];
   const nodes: TabNode[] = [];
   let truncated = false;
+  const closedHosts: TabPage['closedHosts'] = [];
   const visit = async (frame: FrameInfo, depth: number, offset: { x: number; y: number }, root?: string): Promise<void> => {
     let page: FrameNodes;
     try {
@@ -30,6 +32,7 @@ export async function readTab(browser: Pick<GeckoBrowser, 'frames' | 'pageNodes'
     }
     read.push(frame);
     if (page.truncated) truncated = true;
+    for (const selector of page.closedHosts ?? []) closedHosts.push({ selector, frameUrl: frame.url });
     for (const node of page.nodes) {
       if (nodes.length >= options.max) { truncated = true; return; }
       nodes.push({ ...node, depth: node.depth + depth, frame: { context: frame.context, documentId: frame.documentId }, frameUrl: frame.url, viewBox: { ...node.box, x: Math.round(node.box.x + offset.x), y: Math.round(node.box.y + offset.y) } });
@@ -40,7 +43,7 @@ export async function readTab(browser: Pick<GeckoBrowser, 'frames' | 'pageNodes'
     }
   };
   await visit(top, 0, { x: 0, y: 0 }, options.root);
-  return { top, frames: read, nodes, truncated };
+  return { top, frames: read, nodes, truncated, closedHosts };
 }
 
 type TabHandles = { documentId: string; handles: Map<string, string>; baseline?: { scope: string; lines: Map<string, string> } };

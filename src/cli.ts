@@ -179,10 +179,10 @@ Setup:
                       or remove it again. See docs/remote-agent.md.
 
 Trust (see docs/policy.md, docs/secrets.md):
-  policy show | policy check <url> <action> | policy init [--strict] [--allow SITE]... [--ask SITE]...
+  policy show | policy check <url> <action> | policy init [--strict | --closed] [--allow SITE]... [--ask SITE]...
                       Print the effective policy, the decision for an action on a URL, or write a policy:
                       --strict denies writes except on --allow sites (irreversible actions ask there) and
-                      --ask sites (every write asks).
+                      --ask sites (every write asks); --closed also denies reads except on those sites.
   secrets list | secrets check <name>
                       List configured secrets, or check one resolves (never prints values).
 

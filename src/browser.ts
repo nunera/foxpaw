@@ -83,6 +83,10 @@ export class FormInvalidError extends Error {
 
 export type OpenPrompt = { type: string; message: string; defaultValue?: string };
 const PROMPT_EVENTS = ['browsingContext.userPromptOpened', 'browsingContext.userPromptClosed', 'browsingContext.contextDestroyed'];
+/** Where a script runs: foxpaw's own sandbox (out of the page's reach), or the page itself (the agent's `evaluate`). */
+export type Realm = 'sandbox' | 'page';
+export const TOOL_SANDBOX = 'foxpaw-tool';
+const realmTarget = (context: string, realm: Realm) => realm === 'page' ? { context } : { context, sandbox: TOOL_SANDBOX };
 
 export class GeckoBrowser {
   #capabilities?: Promise<DetectedCapabilities>;
@@ -156,17 +160,47 @@ export class GeckoBrowser {
     }));
   }
 
-  /** IDs of `context` and every frame inside it, from the browser's tree without evaluating page script. */
-  async treeIds(context: string): Promise<string[]> {
+  /**
+   * Set by the policy: whether a child frame's document may be read. A frame it turns down, and every frame inside
+   * that one, is left out of frames() and treeIds(), so no foxpaw script runs there and no read sees it. Frames
+   * without a web URL (about:blank, srcdoc, data:) hold what their parent put there and go with their parent.
+   */
+  frameFilter?: (url: string) => boolean;
+
+  /** `context`'s frame tree minus what frameFilter turns down; `withheld` has the URL of each frame where a cut starts. */
+  async #readableTree(context: string): Promise<{ kept: Context[]; withheld: string[] }> {
     const result = await this.bidi.command('browsingContext.getTree', { root: context });
-    return flattenContexts(result.contexts).map((entry) => entry.id);
+    const tree = flattenContexts(result.contexts);
+    const filter = this.frameFilter;
+    if (!filter) return { kept: tree, withheld: [] };
+    const kept: Context[] = [];
+    const withheld: string[] = [];
+    const readable = new Set<string>();
+    for (const entry of tree) {
+      const top = entry.id === context;
+      if (!top && !(entry.parent && readable.has(entry.parent))) continue;
+      if (top || !/^https?:/i.test(entry.url) || filter(entry.url)) {
+        readable.add(entry.id);
+        kept.push(entry);
+      } else withheld.push(entry.url);
+    }
+    return { kept, withheld };
+  }
+
+  /** IDs of `context` and every frame inside it that may be read, from the browser's tree without evaluating page script. */
+  async treeIds(context: string): Promise<string[]> {
+    return (await this.#readableTree(context)).kept.map((entry) => entry.id);
+  }
+
+  /** URLs of the child frames frameFilter keeps out of `context`'s reads (each cut once, at its top). */
+  async withheldFrames(context: string): Promise<string[]> {
+    return (await this.#readableTree(context)).withheld;
   }
 
   /** The tab's frames, top first: one per browsing context in its tree, cross-origin ones included. Frames whose
-   * document can't be read right now (mid-navigation) are left out. */
+   * document can't be read right now (mid-navigation) and frames the frameFilter turns down are left out. */
   async frames(context: string): Promise<FrameInfo[]> {
-    const result = await this.bidi.command('browsingContext.getTree', { root: context });
-    const tree = flattenContexts(result.contexts);
+    const tree = (await this.#readableTree(context)).kept;
     const frames = await Promise.all(tree.map(async (entry) => {
       try {
         return { ...await documentFrame(this.evaluateValue.bind(this), entry.id), url: entry.url, parent: entry.id === context ? null : entry.parent };
@@ -218,8 +252,11 @@ export class GeckoBrowser {
     return result.context;
   }
 
-  /** Opens a tab (in `userContext` when given) and navigates it; a failed navigation is reported, not thrown. */
-  async openWithOutcome(url = 'about:blank', referenceContext?: string, userContext?: string): Promise<OpenResult> {
+  /**
+   * Opens a tab (in `userContext` when given) and navigates it; a failed navigation is reported, not thrown.
+   * `beforeLoad` runs once the tab exists and before it loads anything.
+   */
+  async openWithOutcome(url = 'about:blank', referenceContext?: string, userContext?: string, beforeLoad?: (context: string) => Promise<void>): Promise<OpenResult> {
     if (userContext) await this.requireFeature('browserUserContexts');
     // Created in the background, then selected: `background: false` has the same never-ending focus wait as activate.
     const result = await this.bidi.command('browsingContext.create', {
@@ -231,6 +268,7 @@ export class GeckoBrowser {
     if (typeof result.context !== 'string') throw new Error('Firefox did not return a browsing-context ID');
     await this.activate(result.context);
     const context: Context = { id: result.context, url: 'about:blank', parent: null };
+    await beforeLoad?.(context.id);
     if (url === 'about:blank') return { context, created: true, navigationStarted: false };
     try {
       await this.navigate(context.id, url);
@@ -281,14 +319,21 @@ export class GeckoBrowser {
     return result.data;
   }
 
-  async evaluate(context: string, expression: string, timeoutMs?: number): Promise<JsonObject> {
+  /**
+   * Runs `expression` in the tab. foxpaw's own scripts run in a sandbox realm (`realm: 'sandbox'`, the default): it
+   * sees the same DOM through Firefox's Xray wrappers, but none of the page's JavaScript, so a page that replaces
+   * `String.prototype.includes` or `querySelectorAll` can't watch the text and selectors an agent passes in. What the
+   * sandbox can't see is what page script added on top of the DOM (an element's script-defined properties, its
+   * page-side state); the read actions say so where it matters. Only the agent's own `evaluate` runs in the page.
+   */
+  async evaluate(context: string, expression: string, timeoutMs?: number, realm: Realm = 'sandbox'): Promise<JsonObject> {
     // Firefox's awaitPromise only awaits native promises; Zone.js (Angular) replaces window.Promise, so
     // `new Promise(...)` results would come back unresolved. An async function always returns a native
     // promise and `await` follows any thenable. Statement sequences cannot be wrapped and run as-is.
     const wrapped = asAwaitedExpression(expression);
     const result = await this.bidi.command('script.evaluate', {
       expression: wrapped ?? expression,
-      target: { context },
+      target: realmTarget(context, realm),
       awaitPromise: true,
       resultOwnership: 'root',
     }, timeoutMs);
@@ -307,8 +352,8 @@ export class GeckoBrowser {
     return result;
   }
 
-  async evaluateValue(context: string, expression: string, timeoutMs?: number): Promise<unknown> {
-    const result = await this.evaluate(context, expression, timeoutMs);
+  async evaluateValue(context: string, expression: string, timeoutMs?: number, realm: Realm = 'sandbox'): Promise<unknown> {
+    const result = await this.evaluate(context, expression, timeoutMs, realm);
     return deserializeRemoteValue(result.result as JsonObject | undefined);
   }
 
@@ -327,14 +372,15 @@ export class GeckoBrowser {
       if (typeof node?.sharedId !== 'string') return [];
       return [{ ...rest, sharedId: node.sharedId, ...(typeof childWindow?.context === 'string' ? { childContext: childWindow.context } : {}) } as PageNode];
     });
-    return { nodes, truncated: 'truncated' in value && value.truncated === true };
+    const closedHosts = 'closedHosts' in value && Array.isArray(value.closedHosts) ? value.closedHosts.filter((selector): selector is string => typeof selector === 'string') : [];
+    return { nodes, truncated: 'truncated' in value && value.truncated === true, ...(closedHosts.length ? { closedHosts } : {}) };
   }
 
   /** The current selector and identity of a node by its BiDi reference; throws StaleNodeError once it left its document. */
   async locateNode(context: string, sharedId: string): Promise<{ selector: string; identity: ElementIdentity }> {
     let result: JsonObject;
     try {
-      result = await this.bidi.command('script.callFunction', { functionDeclaration: locateNodeFunction, target: { context }, awaitPromise: false, arguments: [{ sharedId }] });
+      result = await this.bidi.command('script.callFunction', { functionDeclaration: locateNodeFunction, target: realmTarget(context, 'sandbox'), awaitPromise: false, arguments: [{ sharedId }] });
     } catch (error) {
       if (error instanceof BidiError && (error.error === 'no such node' || error.error === 'no such frame')) throw new StaleNodeError(error.error);
       throw error;
@@ -737,7 +783,10 @@ export class GeckoBrowser {
       const describedBy = element.getAttribute('aria-describedby');
       const helpText = describedBy ? describedBy.split(/\\s+/).map(id => document.getElementById(id)?.textContent?.trim() || '').filter(Boolean).join(' ') : null;
       const secret = input?.type === 'password';
-      const value = input?.type === 'checkbox' || input?.type === 'radio' ? input.checked : secret ? '[REDACTED]' : input?.value ?? (element.isContentEditable ? element.textContent ?? '' : null);
+      // A custom element's value is defined by page script, which the sandbox doesn't see; read it from the page side
+      // explicitly (no agent-supplied text goes along).
+      const pageValue = () => ['string', 'number', 'boolean'].includes(typeof element.wrappedJSObject?.value) ? element.wrappedJSObject.value : null;
+      const value = input?.type === 'checkbox' || input?.type === 'radio' ? input.checked : secret ? '[REDACTED]' : input?.value ?? (element.isContentEditable ? element.textContent ?? '' : element.localName.includes('-') ? pageValue() : null);
       return {
         selector: ${JSON.stringify(selector)},
         tag: element.tagName.toLowerCase(),
@@ -878,7 +927,7 @@ export class GeckoBrowser {
     const element = await this.#element(context, selector);
     const result = await this.bidi.command('script.callFunction', {
       functionDeclaration,
-      target: { context },
+      target: realmTarget(context, 'sandbox'),
       awaitPromise: true,
       arguments: [element],
     });

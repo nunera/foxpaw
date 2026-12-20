@@ -233,7 +233,7 @@ async function driveClaudeCode(goal: string, env: NodeJS.ProcessEnv): Promise<Dr
 
 async function runTask(task: Task, fixtures: Fixtures, bench: BenchEnv): Promise<AgentResult> {
   fixtures.reset();
-  bench.configure(fixtures.origins, task.approver, task.sites?.(fixtures.origins));
+  bench.configure(fixtures.origins, task.approver, task.policy?.(fixtures.origins));
   if (server === 'foxpaw') await bench.launch(values.browser);
   const env = server === 'foxpaw' ? { ...process.env, ...bench.vars } : process.env;
   const startedAt = performance.now();

@@ -24,14 +24,14 @@ export type MuxUpstream = {
 };
 
 const COMMAND_TIMEOUT_MS = 10 * 60_000;     // clients keep their own deadlines; navigation waits can be long
-// How the broker answers a held request nobody will answer anymore: closed.
-const RELEASE: Record<string, [string, JsonObject]> = {
+// How the broker answers a held request nobody will answer anymore: closed. Shared with the broker's own clients.
+export const RELEASE_HELD: Record<string, [string, JsonObject]> = {
   'network.beforeRequestSent': ['network.failRequest', {}],
   'network.responseStarted': ['network.failRequest', {}],
   'network.authRequired': ['network.continueWithAuth', { action: 'cancel' }],
 };
 // Commands that answer a held request.
-const ANSWERS: Record<string, true> = {
+export const ANSWERS_HELD: Record<string, true> = {
   'network.continueRequest': true, 'network.failRequest': true, 'network.continueResponse': true,
   'network.provideResponse': true, 'network.continueWithAuth': true,
 };
@@ -205,7 +205,7 @@ export class RawMux {
         return result;
       }
     }
-    if (ANSWERS[method] && typeof params.request === 'string') client.held.delete(params.request);
+    if (ANSWERS_HELD[method] && typeof params.request === 'string') client.held.delete(params.request);
     return await this.#forward(client, method, params);
   }
 
@@ -235,7 +235,7 @@ export class RawMux {
   }
 
   #answer(request: string, phase: string): Promise<unknown> {
-    const [method, extra] = RELEASE[phase] ?? RELEASE['network.beforeRequestSent']!;
+    const [method, extra] = RELEASE_HELD[phase] ?? RELEASE_HELD['network.beforeRequestSent']!;
     return this.upstream.command(method, { request, ...extra }).catch(() => undefined);
   }
 

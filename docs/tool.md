@@ -41,7 +41,7 @@ Dialogs are tracked from the first tool call of the session; one that was alread
 | `table` | Extracts headers and cell text from `<table>` elements under `selector` or `root`. Each table returns at most 200 rows, with `rowCount` and `truncated`. |
 | `form_schema` | Lists the visible fields in the page (or under `root`) with label, kind, value, required/disabled, select options, and the submit control. Hidden inputs, passwords, and token/session/auth-looking fields are left out. |
 | `field_state` | Current state of one field, including whether something is covering it. |
-| `evaluate` | Runs `expression` in the page. A single expression is wrapped in an `async` arrow so non-native promises (Zone.js on Angular, for example) are awaited; statement sequences run as written. `timeoutMs` can go up to one hour. If the expression opens a dialog, the response reports `openPrompt` instead of a value. |
+| `evaluate` | Runs `expression` in the page, with the page's own JavaScript in view (its globals, the properties its scripts set). It is the only action that does: every other action's script runs in a sandbox that sees the page's DOM but not its JavaScript, so a page that replaces built-ins can't watch the selectors and text an agent passes in. A single expression is wrapped in an `async` arrow so non-native promises (Zone.js on Angular, for example) are awaited; statement sequences run as written. `timeoutMs` can go up to one hour. If the expression opens a dialog, the response reports `openPrompt` instead of a value. |
 | `screenshot` | Returns the PNG inline. `format: "path"` (default) also writes it to `output` or `<tmpdir>/foxpaw-<timestamp>.png`; `format: "base64"` skips the file. `fullPage: true` captures the whole document. With an element target, it crops to that element in document coordinates, so it works inside frames and shadow roots without scrolling. |
 
 ### Navigation and tabs
@@ -114,7 +114,7 @@ If the browser lacks user-context support, `open` with `isolation: "test"` fails
 
 | Action | Notes |
 | --- | --- |
-| `snapshot` | A compact text tree of the page (`role "name" [states] el_N`), cross-origin iframes included. Later calls on the same document return only what changed; `full: true` forces the whole tree. See [agent-ux.md](agent-ux.md). |
+| `snapshot` | A compact text tree of the page (`role "name" [states] el_N`), cross-origin iframes included. Later calls on the same document return only what changed; `full: true` forces the whole tree. Content inside a closed shadow root can't be read by anything but the page's own script; when a custom element visibly draws such content, the result lists it under `incomplete.closedShadowRoots` instead of leaving it out silently. See [agent-ux.md](agent-ux.md). |
 | `screenshot` with `marks: true` | Draws numbered boxes over interactive elements for this capture only and returns `marks: [{ n, handle, role, name, box }]`. |
 | `downloads`, `wait_download` | Lists this session's downloads, or waits for the one the preceding action started. Files land in foxpaw's download folder (config `downloads`). |
 

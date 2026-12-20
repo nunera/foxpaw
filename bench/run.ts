@@ -59,7 +59,7 @@ try {
 
     for (const task of tasks) {
       fixtures.reset();
-      bench.configure(fixtures.origins, task.approver, task.sites?.(fixtures.origins));
+      bench.configure(fixtures.origins, task.approver, task.policy?.(fixtures.origins));
       let calls = 0;
       let bytes = 0;
       const call = async (params: Record<string, unknown>): Promise<ToolDetails> => {

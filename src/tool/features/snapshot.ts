@@ -58,7 +58,7 @@ export function snapshotFeature(handles: PageHandles): ToolFeature {
       maxNodes: z.number().int().positive().max(MAX_NODES_LIMIT).optional().describe(`snapshot: most lines to return (default ${DEFAULT_MAX_NODES}).`),
     }),
     description: [
-      `Snapshots: \`snapshot\` {tabId, root?, maxNodes?, full?} returns \`tree\`, one line per meaningful element of the page and its iframes (cross-origin too): \`role "name" = "value" [states] el_N\`, indented by nesting. Handles are stable: the same element keeps its el_N across snapshots until the page navigates, and every element action accepts it as \`handle\`. A later snapshot of the same document returns \`mode: "diff"\` with only \`~\` changed, \`+\` added, and \`-\` removed lines plus \`unchanged\` (a count); \`full: true\` forces the whole tree. Prefer it over inspect for reading a page; snapshot again after acting to see what changed.`,
+      `Snapshots: \`snapshot\` {tabId, root?, maxNodes?, full?} returns \`tree\`, one line per meaningful element of the page and its iframes (cross-origin too): \`role "name" = "value" [states] el_N\`, indented by nesting. Handles are stable: the same element keeps its el_N across snapshots until the page navigates, and every element action accepts it as \`handle\`. A later snapshot of the same document returns \`mode: "diff"\` with only \`~\` changed, \`+\` added, and \`-\` removed lines plus \`unchanged\` (a count); \`full: true\` forces the whole tree. \`incomplete\` lists elements whose content no snapshot can read (closed shadow roots); screenshot them instead. Prefer it over inspect for reading a page; snapshot again after acting to see what changed.`,
     ],
     actions: {
       async snapshot(call, runtime) {
@@ -81,7 +81,11 @@ export function snapshotFeature(handles: PageHandles): ToolFeature {
         const previous = params.full !== true && state.baseline?.scope === scope ? state.baseline.lines : undefined;
         state.baseline = { scope, lines: new Map(lines.map((line) => [line.handle, line.text])) };
         const frames = page.frames.slice(1).map((frame) => ({ context: frame.context, url: frame.url }));
-        const summary = { tabId, url: page.top.url, ...(frames.length ? { frames } : {}), nodes: lines.length, ...(page.truncated ? { truncated: true } : {}) };
+        const summary = {
+          tabId, url: page.top.url, ...(frames.length ? { frames } : {}), nodes: lines.length, ...(page.truncated ? { truncated: true } : {}),
+          // Said out loud rather than returned short: these elements draw content no snapshot can see.
+          ...(page.closedHosts.length ? { incomplete: { closedShadowRoots: page.closedHosts, note: 'These elements render content inside a closed shadow root, which page script keeps private; it is not in this snapshot. Use screenshot to see it.' } } : {}),
+        };
         if (!previous) return { details: { ...summary, mode: 'full', tree, tokens: { full: approximateTokens(tree) } } };
         const diff = diffSnapshot(previous, lines);
         const text = diff.lines.join('\n');

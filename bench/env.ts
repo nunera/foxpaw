@@ -21,7 +21,7 @@ export type BenchEnv = {
   uploadFile: string;
   /** Writes foxpaw's config for one task: approvals go to the bench approver, the login secret is for site a only,
    * downloads go to `downloadDir`. Features that read their key once read it when the tool is created. */
-  configure(origins: Record<SiteName, string>, approver: 'approve' | 'deny', sites?: unknown[]): void;
+  configure(origins: Record<SiteName, string>, approver: 'approve' | 'deny', policy?: Record<string, unknown>): void;
   /** Approval requests logged since the last `configure`. */
   approvals(): number;
   launch(browser?: string): Promise<LaunchResult>;
@@ -106,10 +106,10 @@ export async function createBenchEnv(passwordValue: string): Promise<BenchEnv> {
     vars,
     downloadDir,
     uploadFile,
-    configure(origins, approver, sites) {
+    configure(origins, approver, policy) {
       writeFileSync(approvalsLog, '');
       writeFileSync(vars.FOXPAW_CONFIG!, JSON.stringify({
-        policy: { ...(sites?.length ? { sites } : {}), approval: { method: 'command', command: [process.execPath, APPROVER, approvalsLog, approver], timeoutMs: 10_000 } },
+        policy: { ...policy, approval: { method: 'command', command: [process.execPath, APPROVER, approvalsLog, approver], timeoutMs: 10_000 } },
         secrets: { [SECRET_NAME]: { source: `env:${LOGIN_PASSWORD_VAR}`, origins: [origins.a] } },
         downloads: { directory: downloadDir },
       }, null, 2));

@@ -22,8 +22,13 @@ export const BUILTIN_DEFAULT: ClassRules = { read: 'allow', write: 'allow', irre
 /**
  * `"preset": "strict"`: the agent may read anything but change nothing, except on the sites you list. Paired with
  * lockdown (docs/lockdown.md), it also limits where a prompt-injected agent can send what it read.
+ * `"preset": "closed"`: reads are denied too, so the agent sees nothing from a site you didn't list, frames included.
  */
-export const PRESETS = { default: BUILTIN_DEFAULT, strict: { read: 'allow', write: 'deny', irreversible: 'deny' } } as const satisfies Record<string, ClassRules>;
+export const PRESETS = {
+  default: BUILTIN_DEFAULT,
+  strict: { read: 'allow', write: 'deny', irreversible: 'deny' },
+  closed: { read: 'deny', write: 'deny', irreversible: 'deny' },
+} as const satisfies Record<string, ClassRules>;
 export const DEFAULT_APPROVAL_TIMEOUT_MS = 120_000;
 const SEVERITY: Record<Decision, number> = { allow: 0, ask: 1, deny: 2 };
 const CLASS_SEVERITY: Record<ActionClass, number> = { read: 0, write: 1, irreversible: 2 };
@@ -63,7 +68,7 @@ const decision = z.enum(['allow', 'ask', 'deny']);
 const method = z.enum(['auto', 'host', 'notify-send', 'osascript', 'powershell', 'command', 'browser']);
 const classRules = { read: decision.optional(), write: decision.optional(), irreversible: decision.optional() };
 const policySchema = z.object({
-  preset: z.enum(['default', 'strict']).optional(),
+  preset: z.enum(['default', 'strict', 'closed']).optional(),
   default: z.object(classRules).strict().optional(),
   sites: z.array(z.object({
     match: z.string().superRefine((value, ctx) => {
@@ -153,7 +158,8 @@ const MAX_LABEL = 60;
 export const RISKY_WORDS = /\b(pay|purchase|buy|order|checkout|delete|remove|send|submit|confirm|transfer|publish|post|sign|unsubscribe)\b/i;
 // The words that keep their weight even on a sign-in form ("Sign in", "Submit", "Confirm" are how people log in).
 const SIGN_IN_RISKY_WORDS = /\b(pay|purchase|buy|order|checkout|delete|remove|send|transfer|publish|unsubscribe)\b/i;
-// `launch` starts a browser and `release` hands a tab back: neither touches a page, so even strict policies allow them.
+// `launch` starts a browser and `release` hands a tab back: neither touches a page, so every policy allows them, and
+// `tabs` too (it leaves out the titles and paths of tabs on sites whose reads are denied).
 const READ_ACTIONS: Record<string, true> = { tabs: true, inspect: true, form_schema: true, field_state: true, query: true, table: true, events: true, wait_event: true, wait_for: true, wait_for_change: true, wait_url: true, assert: true, assert_many: true, screenshot: true, hover: true, scroll: true, activate: true, snapshot: true, downloads: true, wait_download: true, launch: true, release: true };
 // `evaluate` is a write like `fill`, not irreversible: agents use it constantly to read pages, and asking on every
 // call trains people to click Approve blindly. Sites that need more care set `write: "ask"`. Page script can do

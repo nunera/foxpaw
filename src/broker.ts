@@ -8,7 +8,7 @@ import { refuseRequest } from './loopback.ts';
 import { DEFAULT_HOLD_MS, Holder, HumanGate } from './human/gate.ts';
 import { Overlays } from './human/overlay.ts';
 import { loadHumanLoopSettings, parseHotkey, DEFAULT_HOTKEY, type HumanLoopSettings } from './human/settings.ts';
-import { ContextTree, RawMux, type RawClient } from './mux.ts';
+import { ANSWERS_HELD, ContextTree, RawMux, RELEASE_HELD, type RawClient } from './mux.ts';
 import { newToken, saveBrokerToken } from './token.ts';
 
 export type BrokerUpstream = Pick<BidiClient, 'command' | 'commandOptional' | 'sessionInfo' | 'subscribe' | 'unsubscribe' | 'onEvent' | 'onRawEvent' | 'onDisconnect' | 'close'>;
@@ -95,8 +95,32 @@ export async function createBroker(bidi: BrokerUpstream, port: number, options: 
     const encoded = JSON.stringify(message);
     for (const client of clients.keys()) client.send(encoded);
   };
+  // Network intercepts of foxpaw's own clients, kept like the mux keeps raw clients': a held request goes to the
+  // client whose intercept holds it and to no one else, and a departed client's held requests are failed (closed)
+  // instead of hanging the tab.
+  const interceptOwners = new Map<string, WebSocket>();
+  const retiredIntercepts = new Set<string>();
+  const heldRequests = new Map<WebSocket, Map<string, string>>();   // client -> request id -> the event that holds it
+  const releaseHeld = (request: string, phase: string) => {
+    const [method, extra] = RELEASE_HELD[phase] ?? RELEASE_HELD['network.beforeRequestSent']!;
+    return bidi.command(method, { request, ...extra }).catch(() => undefined);
+  };
+  const blocked = (event: BidiEvent): void => {
+    const request = (event.params.request as JsonObject | undefined)?.request;
+    const intercepts = (event.params.intercepts as unknown[]).filter((id): id is string => typeof id === 'string');
+    if (typeof request !== 'string') return;
+    const owner = intercepts.map((id) => interceptOwners.get(id)).find((ws) => ws !== undefined);
+    if (owner) {
+      heldRequests.get(owner)?.set(request, event.method);
+      owner.send(JSON.stringify({ kind: 'event', ...event }));
+    } else if (intercepts.some((id) => retiredIntercepts.has(id))) void releaseHeld(request, event.method);
+  };
   const ownMessage = (event: BidiEvent) => event.method === 'script.message' && event.params.channel === overlays.channel;
-  bidi.onEvent((event) => { if (!ownMessage(event)) broadcast({ kind: 'event', ...event }); });
+  bidi.onEvent((event) => {
+    if (ownMessage(event)) return;
+    if (event.params.isBlocked === true && Array.isArray(event.params.intercepts)) blocked(event);
+    else broadcast({ kind: 'event', ...event });
+  });
   bidi.onRawEvent((event) => {
     if (overlays.message(event)) return;
     mux.event(event);
@@ -154,13 +178,21 @@ export async function createBroker(bidi: BrokerUpstream, port: number, options: 
     if (isRaw) {
       client = mux.open((message) => ws.send(JSON.stringify(message)));
       raw.set(client, { ws, holder });
-    } else clients.set(ws, holder);
+    } else { clients.set(ws, holder); heldRequests.set(ws, new Map()); }
     ws.on('close', async () => {
       gate.drop(holder);
       if (client) {
         await mux.close(client);           // before an idle shutdown can end the shared session
         raw.delete(client);
-      } else clients.delete(ws);
+      } else {
+        clients.delete(ws);
+        // Fail what it still held, then drop its intercepts: a tab must never hang on a client that is gone.
+        const owned = [...interceptOwners].filter(([, owner]) => owner === ws).map(([intercept]) => intercept);
+        for (const intercept of owned) { interceptOwners.delete(intercept); retiredIntercepts.add(intercept); }
+        await Promise.allSettled([...heldRequests.get(ws) ?? []].map(([held, phase]) => releaseHeld(held, phase)));
+        heldRequests.delete(ws);
+        await Promise.allSettled(owned.map((intercept) => bidi.command('network.removeIntercept', { intercept })));
+      }
       if (!closing) armIdle(250);
     });
     ws.on('message', async (data, isBinary) => {
@@ -186,6 +218,9 @@ export async function createBroker(bidi: BrokerUpstream, port: number, options: 
         const method = request.method;
         await ensureSession();
         const result = await gate.command(holder, method, params, timeoutMs, (left) => request.kind === 'command' ? bidi.command(method, params, left) : bidi.commandOptional(method, params, left));
+        if (method === 'network.addIntercept' && typeof result.intercept === 'string') interceptOwners.set(result.intercept, ws);
+        if (method === 'network.removeIntercept') interceptOwners.delete(String(params.intercept));
+        if (ANSWERS_HELD[method] && typeof params.request === 'string') heldRequests.get(ws)?.delete(params.request);
         respond({ result });
       } else if (request.kind === 'subscribe' || request.kind === 'unsubscribe') {
         const events = Array.isArray(request.events) && request.events.every((event) => typeof event === 'string') ? request.events : undefined;

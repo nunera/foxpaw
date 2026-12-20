@@ -30,13 +30,32 @@ foxpaw policy init --strict --allow github.com --allow '*.github.com' --ask myba
 
 It writes `"preset": "strict"` plus one site rule per flag into your config file (keeping its other settings; `--force` replaces an existing `policy`):
 
-- Everywhere: reads are allowed; writes and irreversible actions are denied. The agent can look at any page, but it can't type, click, or open pages anywhere you didn't name, which also limits where it could send what it read. (A link it clicks on a named site can still lead somewhere else; once there, it can read but not act.)
+- Everywhere: reads are allowed; writes and irreversible actions are denied. The agent can look at any page, but it can't type, click, or open pages anywhere you didn't name, which also limits where it could send what it read. A redirect, link, or script on a named site that tries to take the tab somewhere you didn't name is stopped before the request leaves the browser ([below](#where-a-navigation-lands)).
 - `--allow` sites: writes are allowed and irreversible actions ask.
 - `--ask` sites: every write asks, irreversible actions too. Use it for your bank and your email.
 
-Then give the agent the browser and nothing else ([lockdown.md](lockdown.md)); a shell gets around every rule here. Starting a browser (`launch`), handing a tab back (`release`), and leaving an empty tab are always allowed.
+Then give the agent the browser and nothing else ([lockdown.md](lockdown.md)); a shell gets around every rule here. Listing tabs, starting a browser (`launch`), handing a tab back (`release`), and leaving an empty tab are always allowed.
 
 `"preset"` sets the defaults; an explicit `"default"` key still overrides any class of it.
+
+## Closed: nothing you didn't name
+
+Strict still lets the agent read any page, and a page it reads can carry instructions. Closed denies reads too:
+
+```sh
+foxpaw policy init --closed --allow github.com --ask mybank.example
+```
+
+This writes `"preset": "closed"`, and the listed sites get `"read": "allow"` on top of the strict rules above. The agent can't read a page on any other site, and an iframe from another site inside a named page is cut out of every read: `snapshot`, `inspect`, `query`, `table`, waits, and the rest never see it, and foxpaw runs none of its own script in it. Frames without a site of their own (`about:blank`, `srcdoc`, `data:`) hold what their parent put there and go with their parent; a frame inside a cut frame is cut with it. A read with frames left out says so:
+
+```json
+"policy": { "withheldFrames": ["https://ads.example"] },
+"note": "This page embeds frames from https://ads.example, which the user's policy does not let you read; their content is not in this result."
+```
+
+A frame is cut unless its site's `read` rule is `allow`; `ask` there counts as no. Screenshots still show the frame's pixels.
+
+Closed is for tasks where the sites are known in advance. On a named site, content other people wrote (an email in your inbox, a comment) still reaches the agent, so injection through a named site is still possible; see [threat-model.md](threat-model.md#what-strict-and-closed-stop).
 
 ## Configuration
 
@@ -129,7 +148,17 @@ A refused call fails with `actionPerformed: false` and the decision:
 
 ## Where a navigation lands
 
-`navigate` and `open` are judged on the current page and the destination. A server redirect, a link, or a script can still take the tab somewhere else. When the tab ends up on a site whose `read` rule is `deny`, the result keeps only whether and how the action ran and the landing origin, never the page's title or text, and every later action there is judged by that site's rules. `tabs` lists read-denied tabs with their origin only and an empty title.
+`navigate` and `open` are judged on the current page and the destination. A server redirect, a link, a `<meta>` refresh, or a script can still take the tab somewhere else.
+
+Where writes aren't allowed on every site (a strict or closed policy, or any rule that asks or denies writes), foxpaw holds every page load in the agent's tabs until the policy agrees. Each redirect hop is judged on its own, by the `write` rule of the site it goes to: `allow` lets it through, `deny` stops it before the request leaves the browser, and `ask` asks you. Loads you approved for `navigate` or `open` aren't asked about twice, and loads while you have paused the agent (Ctrl+Alt+P) are yours and always go through. Only the tab's own document is held; images, scripts, and iframes inside it load as usual. A stopped load shows up in the result of the action that caused it, or of the next action in that tab:
+
+```json
+"policy": { "blockedLoads": [{ "site": "https://evil.example", "rule": "default", "reason": "writes are denied there by default; the page went there on its own (a redirect, a link, or a script)" }] }
+```
+
+A sign-in that passes through another site (an SSO provider such as `accounts.google.com`, or a bank's separate login host) is a chain of page loads, so under strict or closed each site in it needs a rule that allows writes, or the chain stops at the first unnamed one. `blockedLoads` names it.
+
+When a navigation the policy let through ends up on a site whose `read` rule is `deny`, the result keeps only whether and how the action ran and the landing origin, never the page's title or text, and every later action there is judged by that site's rules. `tabs` lists read-denied tabs with their origin only and an empty title.
 
 Site matching ignores what doesn't change the site: case, a trailing dot (`bank.example.`), the default port, credentials in the URL, and percent-encoding in the host.
 
