@@ -91,6 +91,13 @@ Targets inside an iframe are judged by the iframe's site too, and the stricter r
 
 **You can take over.** Press Ctrl+Alt+P in a tab the agent is using (or run `foxpaw pause`) and every agent stops before its next input; press it again to hand control back. Tabs an agent holds show a small label and its cursor. Two agents can't act on the same tab. Set `"spaces": { "enabled": true }` and each agent session gets its own container, with its own cookies. [human-loop.md](docs/human-loop.md)
 
+<details>
+<summary>Watch it: an approval prompt and a Ctrl+Alt+P takeover (40 s)</summary>
+<br>
+<img src="docs/assets/demo.gif" width="100%" alt="A Firefox window signed in to a shop, with foxpaw's audit log scrolling in a terminal beside it. An agent fills in the checkout and clicks Pay; foxpaw stops it with an approval prompt in the tab, and a person clicks Approve. Then the person presses Ctrl+Alt+P, the tab's label switches to paused, the person types into the page's filter field while the agent waits, and presses Ctrl+Alt+P again to hand control back.">
+<sub>The agent's calls are scripted so the recording is reproducible (<a href="scripts/demo/record.ts"><code>scripts/demo/record.ts</code></a>); the browser, the tool, the prompt, and the key presses are real. <a href="docs/assets/demo.mp4">MP4</a></sub>
+</details>
+
 **The connection.** Firefox's remote control has no authentication, so foxpaw keeps it on this machine and adds what it can. The broker and the MCP HTTP server bind to 127.0.0.1 only, refuse anything a web page could send (an `Origin` header, or a non-loopback `Host`, which is how DNS rebinding works), and require a token that's new each time they start and readable only by you.
 
 **Where the line is.** All of the above lives in the foxpaw tool. It stops a model that misreads a page or follows an injected instruction while the browser is all it has. It doesn't stop an agent that can also run shell commands as you, and most coding agents can: it can read the token and talk to the broker directly, or edit the config. For tasks you don't trust, give the agent the browser tool and nothing else: [lockdown.md](docs/lockdown.md) has the exact flags for Claude Code, Codex, and oh-my-pi.
