@@ -23,11 +23,13 @@ export const BUILTIN_DEFAULT: ClassRules = { read: 'allow', write: 'allow', irre
  * `"preset": "strict"`: the agent may read anything but change nothing, except on the sites you list. Paired with
  * lockdown (docs/lockdown.md), it also limits where a prompt-injected agent can send what it read.
  * `"preset": "closed"`: reads are denied too, so the agent sees nothing from a site you didn't list, frames included.
+ * `"preset": "yolo"`: everything is allowed everywhere and nothing asks, for people who want that; sites can still ask.
  */
 export const PRESETS = {
   default: BUILTIN_DEFAULT,
   strict: { read: 'allow', write: 'deny', irreversible: 'deny' },
   closed: { read: 'deny', write: 'deny', irreversible: 'deny' },
+  yolo: { read: 'allow', write: 'allow', irreversible: 'allow' },
 } as const satisfies Record<string, ClassRules>;
 export const DEFAULT_APPROVAL_TIMEOUT_MS = 120_000;
 const SEVERITY: Record<Decision, number> = { allow: 0, ask: 1, deny: 2 };
@@ -68,7 +70,7 @@ const decision = z.enum(['allow', 'ask', 'deny']);
 const method = z.enum(['auto', 'host', 'notify-send', 'osascript', 'powershell', 'command', 'browser']);
 const classRules = { read: decision.optional(), write: decision.optional(), irreversible: decision.optional() };
 const policySchema = z.object({
-  preset: z.enum(['default', 'strict', 'closed']).optional(),
+  preset: z.enum(['default', 'strict', 'closed', 'yolo']).optional(),
   default: z.object(classRules).strict().optional(),
   sites: z.array(z.object({
     match: z.string().superRefine((value, ctx) => {

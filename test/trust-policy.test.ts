@@ -194,3 +194,20 @@ test('the strict preset denies writes except on the sites you list, and still le
   // Starting a browser touches no page.
   await policyFeature({ env }).before!(call({ action: 'launch' }), fakeRuntime().runtime);
 });
+
+test('the yolo preset lets everything through without asking or holding page loads, except on sites set to ask', async () => {
+  const env = configFile({ policy: { preset: 'yolo' } });
+  const asked: unknown[] = [];
+  const { runtime, commands } = fakeRuntime({ url: 'https://shop.example/cart', facts: element({ name: 'Pay $1,200', text: 'Pay $1,200', form: { action: 'https://shop.example/pay', method: 'post' } }) });
+  const feature = policyFeature({ env, approval: { approvers: [fakeApprover(false, asked)] } });
+  for (const params of [{ action: 'click', selector: '#pay' }, { action: 'upload', selector: '#f', files: ['/home/me/.ssh/id_ed25519'] }, { action: 'navigate', url: 'file:///etc/passwd' }, { action: 'evaluate', expression: '1' }]) {
+    await feature.before!(call({ tabId: 'tab_1', ...params }), runtime);
+  }
+  expect(asked).toEqual([]);
+  expect(commands.filter(([method]) => method === 'network.addIntercept')).toEqual([]);
+
+  // A site set to ask still asks.
+  const bank = configFile({ policy: { preset: 'yolo', sites: [{ match: 'bank.example', write: 'ask', irreversible: 'ask' }] } });
+  const denied = await refusalOf(policyFeature({ env: bank, approval: { approvers: [fakeApprover(false)] } }).before!(call({ action: 'click', tabId: 'tab_1', selector: '#pay' }), fakeRuntime({ url: 'https://bank.example/', facts: element({ name: 'Send', text: 'Send' }) }).runtime));
+  expect(denied.policy).toMatchObject({ decision: 'ask', site: 'https://bank.example' });
+});

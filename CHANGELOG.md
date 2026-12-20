@@ -2,6 +2,12 @@
 
 All notable changes to foxpaw. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and foxpaw uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Before 1.0, a minor version (0.x.0) may break things and says how in its notes; patch versions (0.x.y) don't.
 
+## [Unreleased]
+
+### Added
+
+- `"preset": "yolo"` and `foxpaw policy init --yolo [--ask SITE]...`: everything allowed everywhere, nothing asks, except on `--ask` sites. Secrets, the audit log, and pause still work. [docs/policy.md](docs/policy.md#yolo-nothing-asks)
+
 ## [0.6.0] - 2026-12-20
 
 Closes routes a prompt-injected agent, or the page injecting it, could use to get data out under a strict policy, and adds a closed policy for tasks where the sites are known in advance.

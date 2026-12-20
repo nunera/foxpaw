@@ -57,6 +57,19 @@ A frame is cut unless its site's `read` rule is `allow`; `ask` there counts as n
 
 Closed is for tasks where the sites are known in advance. On a named site, content other people wrote (an email in your inbox, a comment) still reaches the agent, so injection through a named site is still possible; see [threat-model.md](threat-model.md#what-strict-and-closed-stop).
 
+## YOLO: nothing asks
+
+If you'd rather the agent just get on with it:
+
+```sh
+foxpaw policy init --yolo
+foxpaw policy init --yolo --ask mybank.example   # everything goes, except changes on your bank
+```
+
+This writes `"preset": "yolo"`: every class is allowed on every site, so nothing asks, and page loads aren't held. The agent can pay, delete, send, upload local files, and open `file://` pages without stopping. `--ask` sites still ask for every write there, a page load into them included (`--allow` adds nothing under YOLO, so it's refused).
+
+Policy is the only thing YOLO turns off. Secrets still fill only on the origins you list for them and stay out of results, the audit log still records every action, and Ctrl+Alt+P still pauses the agent. To go back, run `foxpaw policy init --force` for the default (irreversible actions ask), or `--strict`.
+
 ## Configuration
 
 The `policy` key in foxpaw's config file (`~/.config/foxpaw/config.json`; `FOXPAW_CONFIG` overrides):

@@ -64,7 +64,7 @@ npx -y @nunera/foxpaw policy init --strict --allow github.com --ask mybank.examp
 claude --tools "" --allowedTools "mcp__foxpaw__foxpaw"
 ```
 
-[docs/lockdown.md](docs/lockdown.md) explains the lockdown flags for each agent, and [docs/policy.md](docs/policy.md) the rules `policy init` writes.
+[docs/lockdown.md](docs/lockdown.md) explains the lockdown flags for each agent, and [docs/policy.md](docs/policy.md) the rules `policy init` writes. Want the opposite, an agent that never stops to ask? `npx -y @nunera/foxpaw policy init --yolo` allows everything everywhere ([policy.md](docs/policy.md#yolo-nothing-asks)); secrets, the audit log, and Ctrl+Alt+P keep working.
 
 To keep a `foxpaw` command around instead of fetching it with `npx`:
 

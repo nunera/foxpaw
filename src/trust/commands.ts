@@ -5,7 +5,7 @@ import { decide, loadPolicy, parseMatch, parsePolicy, possibleClasses } from './
 import { loadSecrets, parseSource, resolveSecret } from './secrets.ts';
 
 const print = (value: unknown) => console.log(JSON.stringify(value, null, 2));
-const POLICY_USAGE = 'Usage: foxpaw policy show | foxpaw policy check <url> <action> | foxpaw policy init [--strict | --closed] [--allow SITE]... [--ask SITE]... [--force]';
+const POLICY_USAGE = 'Usage: foxpaw policy show | foxpaw policy check <url> <action> | foxpaw policy init [--strict | --closed | --yolo] [--allow SITE]... [--ask SITE]... [--force]';
 
 /** `foxpaw policy show | check <url> <action> | init …` */
 export async function policyCommand(args: string[]): Promise<void> {
@@ -29,17 +29,19 @@ export async function policyCommand(args: string[]): Promise<void> {
 /**
  * `foxpaw policy init`: writes the `policy` key, keeping the rest of the settings file. `--strict` denies writes
  * everywhere except the `--allow` sites (where irreversible actions ask) and the `--ask` sites (where every write asks).
- * `--closed` does the same and denies reads too, except on the listed sites.
+ * `--closed` does the same and denies reads too, except on the listed sites. `--yolo` allows everything everywhere
+ * without asking, except on `--ask` sites.
  */
 function policyInit(args: string[]): void {
-  let preset: 'strict' | 'closed' | undefined;
+  const PRESET_FLAGS: Record<string, 'strict' | 'closed' | 'yolo'> = { '--strict': 'strict', '--closed': 'closed', '--yolo': 'yolo' };
+  let preset: 'strict' | 'closed' | 'yolo' | undefined;
   let force = false;
   const sites: Array<{ match: string; write: 'allow' | 'ask'; irreversible: 'ask' }> = [];
   for (let index = 0; index < args.length; index++) {
-    const flag = args[index];
-    if (flag === '--strict' || flag === '--closed') {
-      const chosen = flag === '--strict' ? 'strict' : 'closed';
-      if (preset && preset !== chosen) throw new Error(`--strict and --closed are different presets; pick one\n${POLICY_USAGE}`);
+    const flag = args[index]!;
+    const chosen = PRESET_FLAGS[flag];
+    if (chosen) {
+      if (preset && preset !== chosen) throw new Error(`--strict, --closed, and --yolo are different presets; pick one\n${POLICY_USAGE}`);
       preset = chosen;
     } else if (flag === '--force') force = true;
     else if (flag === '--allow' || flag === '--ask') {
@@ -50,18 +52,22 @@ function policyInit(args: string[]): void {
       sites.push({ match, write: flag === '--allow' ? 'allow' : 'ask', irreversible: 'ask' });
     } else throw new Error(`Unknown option ${flag}\n${POLICY_USAGE}`);
   }
-  if (sites.length && !preset) throw new Error(`--allow and --ask go with --strict or --closed (without them, every site already allows writes)\n${POLICY_USAGE}`);
+  if (sites.length && !preset) throw new Error(`--allow and --ask go with --strict, --closed, or --yolo (without them, every site already allows writes)\n${POLICY_USAGE}`);
+  if (preset === 'yolo' && sites.some((site) => site.write === 'allow')) throw new Error(`--yolo already allows everything everywhere; --allow adds nothing (use --ask for sites that should still ask)\n${POLICY_USAGE}`);
   const path = settingsPath();
   const settings = readSettings();
   if (settings.policy !== undefined && !force) throw new Error(`${path} already has a "policy"; pass --force to replace it (foxpaw policy show prints it)`);
   // A closed policy reads nothing it wasn't told about, so the listed sites need reads allowed as well.
   const listed = preset === 'closed' ? sites.map((site) => ({ match: site.match, read: 'allow', write: site.write, irreversible: site.irreversible })) : sites;
-  const policy = preset ? { preset, sites: listed } : { default: { read: 'allow', write: 'allow', irreversible: 'ask' } };
+  const policy = preset ? { preset, ...(listed.length || preset !== 'yolo' ? { sites: listed } : {}) } : { default: { read: 'allow', write: 'allow', irreversible: 'ask' } };
   const checked = parsePolicy(policy, path);
   if (!checked.ok) throw new Error(checked.reason);
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, `${JSON.stringify({ ...settings, policy }, null, 2)}\n`);
-  print({ config: path, policy, next: preset ? 'Give the agent only the foxpaw tool for tasks you don\'t trust: docs/lockdown.md' : undefined });
+  const next = preset === 'yolo'
+    ? `Nothing asks now${sites.length ? ' except on the --ask sites' : ''}: the agent can pay, delete, and send on any other site. Secrets still fill only on their own origins, and Ctrl+Alt+P still pauses it.`
+    : preset ? 'Give the agent only the foxpaw tool for tasks you don\'t trust: docs/lockdown.md' : undefined;
+  print({ config: path, policy, next });
 }
 
 /** `foxpaw secrets list | check <name>`: never prints a value. */

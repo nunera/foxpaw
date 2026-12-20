@@ -74,7 +74,7 @@ foxpaw's rules only hold while the browser is your only tool, and you (the agent
 
 If they say yes, run `npx -y @nunera/foxpaw policy init --strict` with one `--allow <site>` per site they named (and `--ask <site>` for banks, email, or anything they want to approve every change on). If they also want you kept from reading any site they didn't name, use `--closed` instead of `--strict`. If `policy init` reports an existing policy, show it to them (`npx -y @nunera/foxpaw policy show`) and ask before adding `--force`. Then give them the lockdown command for the program you're running in, from https://github.com/nunera/foxpaw/blob/v0.6.0/docs/lockdown.md. Don't change their agent's own settings yourself.
 
-Defaults without a policy: reads and writes are allowed and irreversible actions (paying, deleting, sending) ask first. Details: https://github.com/nunera/foxpaw/blob/v0.6.0/docs/policy.md
+Defaults without a policy: reads and writes are allowed and irreversible actions (paying, deleting, sending) ask first. If the user says they don't want to be asked at all, run `npx -y @nunera/foxpaw policy init --yolo` (with `--ask <site>` for anything they still want to approve) after telling them that you'll then pay, delete, and send without stopping. Details: https://github.com/nunera/foxpaw/blob/v0.6.0/docs/policy.md
 
 ## Using the tool
 
