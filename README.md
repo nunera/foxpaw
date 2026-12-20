@@ -29,11 +29,6 @@
   <a href="CHANGELOG.md">Changelog</a>
 </p>
 
-<p align="center">
-  <img src="docs/assets/demo.gif" width="100%" alt="A Firefox window signed in to a shop, with foxpaw's audit log scrolling in a terminal beside it. An agent fills in the checkout and clicks Pay; foxpaw stops it with an approval prompt in the tab, and a person clicks Approve. Then the person presses Ctrl+Alt+P, the tab's label switches to paused, the person types into the page's filter field while the agent waits, and presses Ctrl+Alt+P again to hand control back.">
-</p>
-<p align="center"><sub>An agent checks out in a signed-in Firefox. Pay waits for a person; Ctrl+Alt+P takes over. The agent's calls are scripted so the recording is reproducible (<a href="scripts/demo/record.ts"><code>scripts/demo/record.ts</code></a>); the browser, the tool, the prompt, and the key presses are real. <a href="docs/assets/demo.mp4">MP4</a></sub></p>
-
 ## Get started
 
 You need Node 22+ (or Bun) and Firefox or another Gecko browser, on Linux, macOS, or Windows.
