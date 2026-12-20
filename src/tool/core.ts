@@ -499,6 +499,8 @@ export function createBrowserTool(z: typeof Zod, options: BrowserToolOptions = {
   const dispatch = async (params: ToolParams): Promise<ActionResult> => {
         if (params.action === 'launch') {
           const launched = await launchBrowser();
+          // The session opens now, not on the next call: until then any local process could take the port.
+          await browser.bidi.sessionInfo?.();
           const details = launched.started
             ? { ...launched, note: 'Started a browser for foxpaw in its own profile, next to the user\'s everyday browser. The user signs in there once; logins persist. Call tabs next.' }
             : { ...launched, note: 'A browser is already listening for remote control; nothing was started. Call tabs next.' };

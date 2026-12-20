@@ -19,6 +19,11 @@ export type LoadedPolicy = { ok: true; policy: Policy } | { ok: false; reason: s
 
 export const CLASSES: readonly ActionClass[] = ['read', 'write', 'irreversible'];
 export const BUILTIN_DEFAULT: ClassRules = { read: 'allow', write: 'allow', irreversible: 'ask' };
+/**
+ * `"preset": "strict"`: the agent may read anything but change nothing, except on the sites you list. Paired with
+ * lockdown (docs/lockdown.md), it also limits where a prompt-injected agent can send what it read.
+ */
+export const PRESETS = { default: BUILTIN_DEFAULT, strict: { read: 'allow', write: 'deny', irreversible: 'deny' } } as const satisfies Record<string, ClassRules>;
 export const DEFAULT_APPROVAL_TIMEOUT_MS = 120_000;
 const SEVERITY: Record<Decision, number> = { allow: 0, ask: 1, deny: 2 };
 const CLASS_SEVERITY: Record<ActionClass, number> = { read: 0, write: 1, irreversible: 2 };
@@ -58,6 +63,7 @@ const decision = z.enum(['allow', 'ask', 'deny']);
 const method = z.enum(['auto', 'host', 'notify-send', 'osascript', 'powershell', 'command', 'browser']);
 const classRules = { read: decision.optional(), write: decision.optional(), irreversible: decision.optional() };
 const policySchema = z.object({
+  preset: z.enum(['default', 'strict']).optional(),
   default: z.object(classRules).strict().optional(),
   sites: z.array(z.object({
     match: z.string().superRefine((value, ctx) => {
@@ -98,7 +104,7 @@ export function parsePolicy(raw: unknown, source = 'config'): LoadedPolicy {
   return {
     ok: true,
     policy: {
-      default: { ...BUILTIN_DEFAULT, ...value.default },
+      default: { ...PRESETS[value.preset ?? 'default'], ...value.default },
       sites: value.sites ?? [],
       approval: { method: methods, ...(command ? { command } : {}), timeoutMs: value.approval?.timeoutMs ?? DEFAULT_APPROVAL_TIMEOUT_MS },
     },
@@ -147,7 +153,8 @@ const MAX_LABEL = 60;
 export const RISKY_WORDS = /\b(pay|purchase|buy|order|checkout|delete|remove|send|submit|confirm|transfer|publish|post|sign|unsubscribe)\b/i;
 // The words that keep their weight even on a sign-in form ("Sign in", "Submit", "Confirm" are how people log in).
 const SIGN_IN_RISKY_WORDS = /\b(pay|purchase|buy|order|checkout|delete|remove|send|transfer|publish|unsubscribe)\b/i;
-const READ_ACTIONS: Record<string, true> = { tabs: true, inspect: true, form_schema: true, field_state: true, query: true, table: true, events: true, wait_event: true, wait_for: true, wait_for_change: true, wait_url: true, assert: true, assert_many: true, screenshot: true, hover: true, scroll: true, activate: true, snapshot: true, downloads: true, wait_download: true };
+// `launch` starts a browser and `release` hands a tab back: neither touches a page, so even strict policies allow them.
+const READ_ACTIONS: Record<string, true> = { tabs: true, inspect: true, form_schema: true, field_state: true, query: true, table: true, events: true, wait_event: true, wait_for: true, wait_for_change: true, wait_url: true, assert: true, assert_many: true, screenshot: true, hover: true, scroll: true, activate: true, snapshot: true, downloads: true, wait_download: true, launch: true, release: true };
 // `evaluate` is a write like `fill`, not irreversible: agents use it constantly to read pages, and asking on every
 // call trains people to click Approve blindly. Sites that need more care set `write: "ask"`. Page script can do
 // anything a click can, so a site that denies irreversible actions denies `evaluate` too (`scripted` below); pages
@@ -244,7 +251,9 @@ export async function classifyCall(call: ActionCall, runtime: ToolRuntime): Prom
   let missing: unknown;
   // A call whose tab can't be found fails in the action itself; until then only the default rules apply.
   try { tab = await runtime.target(action, params.tabId, params.target); } catch (error) { missing = error; }
-  const urls = action === 'open' ? destination : [...(tab ? [tab.context.url] : []), ...destination];
+  // An empty tab (about:blank, a new-tab page) has no site to protect; leaving it is judged by the destination alone.
+  const leaving = tab && !EMPTY_PAGES[`${tab.context.url.split(/[?#]/)[0]}`.toLowerCase()] ? [tab.context.url] : [];
+  const urls = action === 'open' ? destination : [...leaving, ...destination];
   // Core actions without their tab can't run either: fail with the action's own error instead of asking first.
   if (!tab && (CORE_ACTIONS.includes(action) || static_.length > 1)) throw missing;
   if (!tab) return { action, urls, actionClass: static_[0]!, why: action };

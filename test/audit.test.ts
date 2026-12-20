@@ -155,6 +155,36 @@ test('takes before/after screenshots of writes and records why one was skipped',
   expect(secret.entries()[0]!.screenshots).toEqual({ beforeSkipped: 'secret input', afterSkipped: 'secret input' });
 });
 
+test('hides password fields and secret-filled fields while taking a screenshot, and takes none if it cannot', async () => {
+  // A secret in a plain text field (an API key, a one-time code) would otherwise show in the next action's screenshot.
+  const steps: string[] = [];
+  const runtime = fakeRuntime();
+  const browser = runtime.browser as unknown as { bidi: { command(method: string, params: Record<string, unknown>): Promise<Record<string, unknown>> }; screenshot(): Promise<string> };
+  const tree = browser.bidi.command;
+  browser.bidi.command = async (method, params) => {
+    if (method !== 'script.callFunction') return await tree(method, params);
+    const target = params.target as { context: string; sandbox: string };
+    const selectors = (params.arguments as Array<{ value: Array<{ value: string }> }> | undefined)?.[0]?.value.map((item) => item.value);
+    steps.push(`${selectors ? 'mask' : 'unmask'} ${target.context}${selectors?.length ? ` ${selectors.join(',')}` : ''} in ${target.sandbox}`);
+    return { type: 'success' };
+  };
+  browser.screenshot = async () => { steps.push('screenshot'); return PNG; };
+  const state = tempDir();
+  const secretFields = new Map([['ctx-1', [{ context: 'frame-1', selector: '#api-key' }]]]);
+  const feature = auditFeature({ env: { XDG_STATE_HOME: state, FOXPAW_CONFIG: join(state, 'none.json') }, settings: { audit: { screenshots: 'writes' } }, secretFields });
+  await run(feature, runtime, { action: 'click', tabId: 'tab_1', selector: '#save' }, () => ({ result: { details: { actionPerformed: true } } }));
+  const shot = ['mask ctx-1 in foxpaw-audit', 'mask frame-1 #api-key in foxpaw-audit', 'screenshot', 'unmask ctx-1 in foxpaw-audit', 'unmask frame-1 in foxpaw-audit'];
+  expect(steps).toEqual([...shot, ...shot]);
+
+  // A page that refuses the masking script gets no screenshot at all.
+  steps.length = 0;
+  browser.bidi.command = async (method, params) => method === 'script.callFunction' ? { type: 'exception' } : await tree(method, params);
+  const refused = setup({ screenshots: 'writes' });
+  await run(refused.feature, runtime, { action: 'click', tabId: 'tab_1', selector: '#save' }, () => ({ result: { details: { actionPerformed: true } } }));
+  expect(steps).toEqual([]);
+  expect(refused.entries()[0]!.screenshots!.beforeSkipped).toMatch(/^password and secret fields could not be hidden/);
+});
+
 test('disabled audit adds no hooks and writes nothing', () => {
   const state = tempDir();
   const feature = auditFeature({ env: { XDG_STATE_HOME: state }, settings: { audit: { enabled: false } } });

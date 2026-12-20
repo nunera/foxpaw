@@ -19,6 +19,8 @@ export type BrokerOptions = {
   launch?: () => Promise<unknown>;
   /** Exit when no client has connected this long after start (a broker spawned for a client that never came). */
   startupGraceMs?: number;
+  /** Open the Firefox session at start, when a browser is already listening, instead of on the first request. */
+  connectAtStart?: boolean;
   /** The `humanLoop` settings (pause hotkey, overlays); defaults when omitted. */
   humanLoop?: HumanLoopSettings;
 };
@@ -36,8 +38,11 @@ export const BROKER_HEALTH = { foxpaw: 'broker' } as const;
  * WebDriver BiDi on `/session` for clients that speak it themselves (see mux.ts).
  *
  * Every request passes refuseRequest (no web-page Origin, loopback Host, the token on WebSocket handshakes).
- * Once the last client leaves, the broker ends the Firefox session and exits. From that moment it refuses new
- * connections and health checks (503), so a client never lands on a broker that is about to stop: it starts a new one.
+ * Firefox's remote-control port has no authentication and accepts any local process while no session is open, so
+ * once the broker holds the session it keeps it for as long as the browser runs, with or without clients. It exits
+ * when the browser goes away (and no client is left), or when it never got a session and no client came. From that
+ * moment it refuses new connections and health checks (503), so a client never lands on a broker that is about to
+ * stop: it starts a new one.
  *
  * Every client command from either protocol passes the human loop (src/human): tab leases and the user's pause.
  * Envelope kinds beyond BiDi: identify, lease, release, leases, pause, resume, pauseState (docs/human-loop.md).
@@ -48,18 +53,23 @@ export async function createBroker(bidi: BrokerUpstream, port: number, options: 
   let nextHolder = 1;
   let idleTimer: NodeJS.Timeout | undefined;
   let closing = false;
+  // True while the broker holds Firefox's one WebDriver BiDi session; it doesn't go idle then (see above).
+  let holding = false;
   let session: Promise<unknown> = Promise.resolve();
   let launching: Promise<unknown> | undefined;
   const closed = Promise.withResolvers<void>();
 
   const sessionInfo = async (): Promise<JsonObject> => {
+    let info: JsonObject;
     try {
-      return await bidi.sessionInfo();
+      info = await bidi.sessionInfo();
     } catch (error) {
       if (!(error instanceof BrowserUnavailableError) || !options.launch) throw error;
       await (launching ??= options.launch().finally(() => { launching = undefined; }));
-      return await bidi.sessionInfo();
+      info = await bidi.sessionInfo();
     }
+    holding = true;
+    return info;
   };
   const tree = new ContextTree({ command: (method, params, timeoutMs) => bidi.command(method, params, timeoutMs) });
   const overlays = new Overlays(bidi, options.humanLoop ?? { hotkey: parseHotkey(DEFAULT_HOTKEY), overlay: true }, (context) => tree.tab(context));
@@ -93,8 +103,10 @@ export async function createBroker(bidi: BrokerUpstream, port: number, options: 
     if (event.method === 'browsingContext.contextDestroyed' && typeof event.params.context === 'string') gate.closed(event.params.context);
   });
   bidi.onDisconnect(() => {
+    holding = false;
     gate.reset();
     for (const client of mux.dropAll()) { raw.get(client)?.ws.close(1011, 'Firefox session ended'); raw.delete(client); }
+    if (!closing) armIdle(250);
   });
 
   const http = createServer((request: IncomingMessage, response: ServerResponse) => {
@@ -130,7 +142,7 @@ export async function createBroker(bidi: BrokerUpstream, port: number, options: 
   };
   const armIdle = (delayMs: number): void => {
     clearTimeout(idleTimer);
-    if (clients.size === 0 && raw.size === 0) idleTimer = setTimeout(() => { void shutdown(); }, delayMs);
+    if (clients.size === 0 && raw.size === 0 && !holding) idleTimer = setTimeout(() => { void shutdown(); }, delayMs);
   };
 
   const accept = (ws: WebSocket, isRaw: boolean): void => {
@@ -221,13 +233,15 @@ export async function createBroker(bidi: BrokerUpstream, port: number, options: 
   http.listen(port, '127.0.0.1', () => listening.resolve());
   await listening.promise;
   if (options.startupGraceMs !== undefined) armIdle(options.startupGraceMs);
+  // A browser that is already listening is held at once, before any other local process can open a session on it.
+  if (options.connectAtStart) void ensureSession().then(() => clearTimeout(idleTimer), () => undefined);
   return { port: (http.address() as AddressInfo).port, shutdown, closed: closed.promise };
 }
 
 /**
- * Run the broker in this process until its last client leaves. Its token is saved for its port (see token.ts) only
- * once it owns the port, so a second broker that fails to bind never replaces a running broker's token.
- * FIREFOX_BIDI_AUTO_LAUNCH=1 starts a browser on demand.
+ * Run the broker in this process for as long as foxpaw's browser runs (see createBroker). Its token is saved for its
+ * port (see token.ts) only once it owns the port, so a second broker that fails to bind never replaces a running
+ * broker's token. FIREFOX_BIDI_AUTO_LAUNCH=1 starts a browser on demand.
  */
 export async function runBroker(env: Record<string, string | undefined> = process.env): Promise<Broker> {
   const port = Number(env.FIREFOX_BIDI_BROKER_PORT ?? (new URL(firefoxBidiBrokerUrl(env)).port || '9223'));
@@ -235,6 +249,7 @@ export async function runBroker(env: Record<string, string | undefined> = proces
   const broker = await createBroker(new BidiClient(firefoxBidiUrl(env)), port, {
     token,
     startupGraceMs: 60_000,
+    connectAtStart: true,
     humanLoop: humanLoopSettings(env),
     ...(env.FIREFOX_BIDI_AUTO_LAUNCH === '1' ? { launch: () => launchBrowser({ env }) } : {}),
   });

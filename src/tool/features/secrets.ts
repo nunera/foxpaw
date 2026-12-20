@@ -5,7 +5,9 @@ import { documentFrame } from '../../locator.ts';
 import { loadSecrets, Redactor, resolveSecret, type ResolveDeps } from '../../trust/secrets.ts';
 import type { ActionCall, ToolFeature, ToolRuntime } from '../core.ts';
 
-export type SecretsFeatureOptions = { env?: Environment; resolve?: Omit<ResolveDeps, 'env'> };
+/** Fields `fill_secret` filled, by the browsing context of their tab; the audit hides them in its screenshots. */
+export type SecretFields = Map<string, Array<{ context: string; selector: string }>>;
+export type SecretsFeatureOptions = { env?: Environment; resolve?: Omit<ResolveDeps, 'env'>; fields?: SecretFields };
 type SecretTab = { contextId: string; timeOrigin: unknown; fields: Array<{ context: string; selector: string }>; names: Set<string> };
 
 const refuse = (call: ActionCall, error: string, extra: Record<string, unknown> = {}) => new Error(JSON.stringify({
@@ -41,6 +43,7 @@ export function secretsFeature(options: SecretsFeatureOptions = {}): ToolFeature
     const timeOrigin = await runtime.browser.evaluateValue(entry.contextId, 'performance.timeOrigin').catch(() => entry.timeOrigin);
     if (timeOrigin !== entry.timeOrigin) {
       secretTabs.delete(found.tabId);
+      options.fields?.delete(entry.contextId);
       return undefined;
     }
     return { tabId: found.tabId, entry };
@@ -89,6 +92,7 @@ export function secretsFeature(options: SecretsFeatureOptions = {}): ToolFeature
         tab.fields.push({ context: resolved.frame.context, selector: resolved.selector });
         tab.names.add(name);
         secretTabs.set(tabId, tab);
+        options.fields?.set(tab.contextId, tab.fields);
         try {
           await runtime.browser.fill(resolved.frame.context, resolved.selector, value);
         } catch (error) {

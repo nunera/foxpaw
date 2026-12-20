@@ -175,3 +175,22 @@ test('signing in is a write, so logins don\'t ask; sign-up forms and risky butto
   const other = fakeRuntime({ facts: element({ form: { action: 'https://shop.example/pay', method: 'post', passwordFields: 0 }, name: 'Next', text: 'Next' }) });
   expect((await classifyCall(call({ action: 'submit_form', tabId: 'tab_1', selector: '#f' }), other.runtime)).actionClass).toBe('irreversible');
 });
+
+test('the strict preset denies writes except on the sites you list, and still lets the agent leave a blank tab', async () => {
+  const policy = policyOf({ preset: 'strict', sites: [{ match: 'github.com', write: 'allow', irreversible: 'ask' }, { match: 'https://bank.example', write: 'ask', irreversible: 'ask' }] });
+  expect(policy.default).toEqual({ read: 'allow', write: 'deny', irreversible: 'deny' });
+  expect(decide(policy, 'write', 'https://evil.test/').decision).toBe('deny');
+  expect(decide(policy, 'write', 'https://github.com/nunera').decision).toBe('allow');
+  expect(decide(policy, 'irreversible', 'https://github.com/nunera').decision).toBe('ask');
+  expect(decide(policy, 'write', 'https://bank.example/').decision).toBe('ask');
+  // An explicit default still wins over the preset.
+  expect(policyOf({ preset: 'strict', default: { read: 'deny' } }).default.read).toBe('deny');
+
+  const env = configFile({ policy: { preset: 'strict', sites: [{ match: 'github.com', write: 'allow' }] } });
+  // A fresh tab is about:blank: going from it to an allowed site is judged by the destination only.
+  await policyFeature({ env }).before!(call({ action: 'navigate', tabId: 'tab_1', url: 'https://github.com/' }), fakeRuntime({ url: 'about:blank' }).runtime);
+  const away = await refusalOf(policyFeature({ env }).before!(call({ action: 'navigate', tabId: 'tab_1', url: 'https://evil.test/?q=secret' }), fakeRuntime({ url: 'https://github.com/' }).runtime));
+  expect(away.policy).toMatchObject({ decision: 'deny', site: 'https://evil.test' });
+  // Starting a browser touches no page.
+  await policyFeature({ env }).before!(call({ action: 'launch' }), fakeRuntime().runtime);
+});

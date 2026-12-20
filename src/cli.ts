@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { brokerSessionUrl, firefoxBidiBrokerUrl, firefoxBidiUrl } from './config.ts';
-import { BrokerBidiClient, ensureBroker } from './broker-client.ts';
+import { attachBroker, BrokerBidiClient, ensureBroker } from './broker-client.ts';
 import { GeckoBrowser } from './browser.ts';
 import { AUTOCONFIG, installAutoconfig, uninstallAutoconfig } from './autoconfig.ts';
 import { browserAppDir, defaultProfileDir, findBrowser, isListening, launchBrowser, managedProfileDir, profileLockOwner, type LaunchOptions } from './launch.ts';
@@ -20,11 +20,15 @@ import packageJson from '../package.json' with { type: 'json' };
  * anything not listed is a page command (see `page`).
  */
 const COMMANDS: Record<string, (args: string[]) => Promise<void>> = {
-  launch: async (args) => print(await launchBrowser(launchOptions(args))),
+  launch: async (args) => {
+    const launched = await launchBrowser(launchOptions(args));
+    await attachBroker();
+    print(launched);
+  },
   ensure: async (args) => {
     const json = args.includes('--json');
     const rest = args.filter((arg) => arg !== '--launch' && arg !== '--json');
-    if (args.includes('--launch')) await launchBrowser(launchOptions(rest));
+    if (args.includes('--launch')) { await launchBrowser(launchOptions(rest)); await attachBroker(firefoxBidiBrokerUrl()); }
     const endpoint = await ensureBroker(firefoxBidiBrokerUrl());
     // --json keeps the token out of the URL, for clients that can send `Authorization: Bearer` (preferred).
     if (json) print({ url: brokerSessionUrl(), token: endpoint.token ?? null, authorization: endpoint.token ? `Bearer ${endpoint.token}` : null });
@@ -175,8 +179,10 @@ Setup:
                       or remove it again. See docs/remote-agent.md.
 
 Trust (see docs/policy.md, docs/secrets.md):
-  policy show | policy check <url> <action>
-                      Print the effective policy, or the decision for an action on a URL.
+  policy show | policy check <url> <action> | policy init [--strict] [--allow SITE]... [--ask SITE]...
+                      Print the effective policy, the decision for an action on a URL, or write a policy:
+                      --strict denies writes except on --allow sites (irreversible actions ask there) and
+                      --ask sites (every write asks).
   secrets list | secrets check <name>
                       List configured secrets, or check one resolves (never prints values).
 

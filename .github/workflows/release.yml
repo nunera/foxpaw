@@ -16,6 +16,11 @@ jobs:
       - uses: oven-sh/setup-bun@v2
       - name: Tag matches package.json version
         run: test "v$(jq -r .version package.json)" = "$GITHUB_REF_NAME"
+      - name: Agent setup instructions are pinned to this release
+        run: |
+          # The setup prompt in the README, and every foxpaw link in the instructions it points to, name this tag.
+          grep -q "raw.githubusercontent.com/nunera/foxpaw/$GITHUB_REF_NAME/docs/agent-setup.md" README.md || { echo "README.md's setup prompt doesn't point at $GITHUB_REF_NAME"; exit 1; }
+          if grep -oE 'nunera/foxpaw/(blob|raw|tree)/[^/]+' docs/agent-setup.md | grep -v "/$GITHUB_REF_NAME\$"; then echo "docs/agent-setup.md links above aren't pinned to $GITHUB_REF_NAME"; exit 1; fi
       - name: Release notes from CHANGELOG.md
         run: |
           awk -v v="${GITHUB_REF_NAME#v}" '/^## \[/ { p = index($0, "## [" v "]") == 1; next } /^\[[0-9]/ { p = 0 } p' CHANGELOG.md > "$RUNNER_TEMP/notes.md"

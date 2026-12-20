@@ -53,7 +53,13 @@ Firefox's Remote Agent listens on loopback only and has no authentication. Mozil
 - **DNS rebinding fails.** The Remote Agent refuses a `Host` header that isn't localhost or an IP address unless `--remote-allow-hosts` names it.
 - **One session at a time.** While the broker holds the WebDriver BiDi session, another `session.new` is refused.
 
-What it doesn't stop: **any local process, under any user account, can open a session on 9222 while no session is open.** That happens between the browser starting and the broker connecting, and after the broker exits (it exits when its last client leaves, and the browser keeps running). On a machine you share with other accounts, quit foxpaw's browser when you're done, or don't use foxpaw there. foxpaw can't add a password to Firefox's port; running the browser and broker under a separate account is the fix, and foxpaw doesn't automate that yet.
+What it doesn't stop: **any local process, under any user account, can open a session on 9222 while no session is open.** foxpaw narrows that window as far as it can from outside Firefox:
+
+- **After use.** Once the broker holds the session, it keeps it for as long as the browser runs, whether or not any agent is connected. It exits only when the browser goes away. Before 0.5.0 it let go when its last client left and the browser kept running, which left the port open for anyone.
+- **At startup.** `foxpaw launch`, the tool's `launch` action, `foxpaw ensure --launch`, and a broker with `FIREFOX_BIDI_AUTO_LAUNCH=1` hand the browser to the broker the moment its port answers. A broker that starts while a browser is already listening opens the session at once instead of waiting for a request. What remains is the time between Firefox opening the port and the broker's `session.new`, usually well under a second.
+- **Browsers foxpaw didn't start.** If you start a browser with `--remote-debugging-port` yourself, the port is open to every local process until an agent first uses it (or until you run `foxpaw ensure`).
+
+A random port would only add obscurity: a local process can find the port by scanning loopback or reading the browser's command line. On a machine you share with other accounts, quit foxpaw's browser when you're done, or don't use foxpaw there. foxpaw can't add a password to Firefox's port; running the browser and broker under a separate account is the real fix, and foxpaw doesn't automate that yet.
 
 Never start the browser with `--remote-allow-hosts`, `--remote-allow-origins`, or `--remote-allow-system-access`; they remove the checks above.
 
@@ -117,7 +123,7 @@ Be honest with yourself about these before you allow writes on a site that matte
 | What | Where | Protection |
 | --- | --- | --- |
 | foxpaw's browser profile (cookies, logins) | `$XDG_DATA_HOME/foxpaw/profile` | Your file permissions, like any Firefox profile |
-| Audit log and its screenshots | `$XDG_STATE_HOME/foxpaw/audit/` | 0600 files in 0700 directories. Typed values are logged as their length only, but screenshots show whatever was on the page. Deleted after `retainDays` (30) |
+| Audit log and its screenshots | `$XDG_STATE_HOME/foxpaw/audit/` | 0600 files in 0700 directories. Typed values are logged as their length only. Screenshots hide password fields and fields `fill_secret` filled (and are skipped if that fails), but show everything else on the page. Deleted after `retainDays` (30) |
 | Broker and MCP tokens | `$XDG_RUNTIME_DIR/foxpaw/` | 0600, new each start. The MCP token file is removed when its server stops; a broker's leftover token is worthless once that broker has exited |
 | Config (policy, secret sources) | `~/.config/foxpaw/config.json` | Your file permissions. It names where secrets come from (`pass:…`, `env:…`), never their values. An invalid file refuses every action |
 

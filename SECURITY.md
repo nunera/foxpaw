@@ -37,5 +37,5 @@ foxpaw is pre-1.0. Security fixes go into the latest minor release only. Upgrade
 These are known limits, not vulnerabilities (but better ideas are welcome as issues):
 
 - a program running as your user, including an agent with a shell, can do anything you can, including reading the token and rewriting the config;
-- any local process can open a session on Firefox's remote-control port while no session is open;
+- any local process can open a session on Firefox's remote-control port while no session is open: before the broker connects at startup (usually under a second), or on a browser you started yourself before an agent first uses it;
 - the click classifier is a heuristic: a script-driven `<div>` that pays on an ordinary click looks like any other click.

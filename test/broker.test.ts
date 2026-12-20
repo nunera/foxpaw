@@ -130,3 +130,38 @@ test('launches a browser once when none is listening, then retries the session',
     await broker.shutdown();
   }
 });
+
+test('holds the Firefox session after the last client leaves, and exits once the browser goes away', async () => {
+  // Firefox's port accepts any local process while no session is open; the broker must not leave that gap.
+  let disconnect: ((reason: Error) => void) | undefined;
+  let ended = 0;
+  const broker = await createBroker(upstreamWith({
+    onDisconnect: (listener) => { disconnect = listener; return () => {}; },
+    close: async () => { ended++; },
+  }), 0, { token: TOKEN, startupGraceMs: 20 });
+  const client = await connect(broker.port);
+  client.socket.send(JSON.stringify({ id: 1, kind: 'sessionInfo' }));
+  await until(() => client.messages.length === 1);
+  client.socket.close();
+  // Past the 250 ms idle shutdown a client-less broker without a session would take: proving an absence needs real time.
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  expect(ended).toBe(0);
+  expect((await get(broker.port, '/health')).status).toBe(200);
+
+  disconnect!(new Error('Firefox closed'));     // the user quit the browser
+  await broker.closed;
+  expect(ended).toBe(1);
+});
+
+test('opens the session at start when asked, with no client connected', async () => {
+  let sessions = 0;
+  const broker = await createBroker(upstreamWith({ sessionInfo: async () => { sessions++; return {}; } }), 0, { token: TOKEN, startupGraceMs: 20, connectAtStart: true });
+  try {
+    await until(() => sessions === 1);
+    // Holding the session outlasts the startup grace period that would otherwise end an unused broker.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect((await get(broker.port, '/health')).status).toBe(200);
+  } finally {
+    await broker.shutdown();
+  }
+});

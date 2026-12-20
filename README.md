@@ -42,12 +42,28 @@ claude mcp add --scope user foxpaw -- npx -y @nunera/foxpaw mcp
 **Any other agent**: paste this into it, and it sets itself up (Codex, Cursor, VS Code, Gemini CLI, opencode, Windsurf, Zed, Cline, Goose, Kiro, Amp, Claude Desktop, and anything else that speaks MCP):
 
 ```text
-Set up the foxpaw browser tool for yourself: follow https://raw.githubusercontent.com/nunera/foxpaw/main/docs/agent-setup.md
+Set up the foxpaw browser tool for yourself: follow https://raw.githubusercontent.com/nunera/foxpaw/v0.5.0/docs/agent-setup.md
 ```
+
+The link points at a release tag, not `main`, so the instructions an agent follows can't change under you after you've read them.
 
 Or by hand: any MCP host takes a stdio server with command `npx` and args `["-y", "@nunera/foxpaw", "mcp"]`. [docs/agent-setup.md](docs/agent-setup.md) has the exact command or config file for each host, and [docs/mcp.md](docs/mcp.md) has the HTTP transport.
 
 Then ask your agent to do something in the browser. The first time, it calls `launch`, and a separate Firefox window opens with a profile of its own, next to your everyday browser. Sign in there to the sites the agent should use; the logins stay for next time.
+
+### Before you hand it anything risky
+
+foxpaw's safeguards hold only while the browser is the agent's only tool. Claude Code, Codex, and most other agents can also run shell commands as you, and a shell can read foxpaw's token or rewrite its config. For tasks you don't trust (your email, anything that could carry a prompt injection, anything with money on the line), do both of these:
+
+```sh
+# Read anything, change nothing, except on the sites you name (irreversible actions there still ask)
+npx -y @nunera/foxpaw policy init --strict --allow github.com --ask mybank.example
+
+# Run the agent with the browser and nothing else (Claude Code; Codex and oh-my-pi are in docs/lockdown.md)
+claude --tools "" --allowedTools "mcp__foxpaw__foxpaw"
+```
+
+[docs/lockdown.md](docs/lockdown.md) explains the lockdown flags for each agent, and [docs/policy.md](docs/policy.md) the rules `policy init` writes.
 
 To keep a `foxpaw` command around instead of fetching it with `npx`:
 
@@ -165,7 +181,7 @@ These are good tools. Pick by browser first, then by how much you need between t
   <img src="docs/assets/how-it-works-light.svg" width="100%" alt="Three agent sessions connect to the foxpaw broker on 127.0.0.1:9223. The broker holds the one WebDriver BiDi session to your signed-in Firefox on port 9222, where the agent's pointer clicks Register on a registration page.">
 </picture>
 
-Firefox allows one WebDriver BiDi session at a time, so a small broker holds it and everyone else talks to the broker: MCP servers, oh-my-pi sessions, the CLI, and your own programs. Requests run concurrently, and each response goes back to whoever sent it. You never start the broker by hand. Anything that needs it starts it, and it exits when its last client leaves.
+Firefox allows one WebDriver BiDi session at a time, so a small broker holds it and everyone else talks to the broker: MCP servers, oh-my-pi sessions, the CLI, and your own programs. Requests run concurrently, and each response goes back to whoever sent it. You never start the broker by hand. Anything that needs it starts it, and it holds the browser's session for as long as the browser runs, so no other local process can take over the unauthenticated remote-control port in between ([threat-model.md](docs/threat-model.md#the-remote-agent-port-firefox-1270019222)).
 
 Programs that speak plain WebDriver BiDi connect to `/session` on the broker, and each connection gets a session of its own. The broker answers `session.new`, `session.end`, and `session.status` itself. Everything else runs on the shared session, with rules so clients can't step on each other:
 
@@ -207,7 +223,7 @@ foxpaw ensure --launch     # starts the browser and the broker if needed
 # ws://127.0.0.1:9223/session?token=…
 ```
 
-Connect to it and send `session.new` as usual, soon: the broker exits a minute after `ensure` if nobody shows up, and otherwise once its last client leaves. `foxpaw ensure --json` prints the URL and the token separately, for clients that can send `Authorization: Bearer <token>` and keep the token out of URLs and logs.
+Connect to it and send `session.new` as usual. If no browser is running and nobody connects, the broker exits after a minute; otherwise it stays until the browser closes. `foxpaw ensure --json` prints the URL and the token separately, for clients that can send `Authorization: Bearer <token>` and keep the token out of URLs and logs.
 
 From Node or Bun:
 

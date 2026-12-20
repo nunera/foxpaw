@@ -2,7 +2,7 @@
 
 foxpaw's policy, secrets, and audit log live in the `foxpaw` tool. They hold as long as the tool is the only way the agent can reach the browser. An agent that can also run shell commands as you can step around them: read the broker token and talk to the broker directly, or edit `~/.config/foxpaw/config.json` to allow everything. Most coding agents have a shell by default.
 
-So for a task you don't fully trust (reading email, anything on a site that could carry a prompt injection, anything with money or accounts on the line), run the agent with the browser tool and without these:
+So for a task you don't fully trust (reading email, anything on a site that could carry a prompt injection, anything with money or accounts on the line), pair a strict policy (`foxpaw policy init --strict --allow <sites>`, [policy.md](policy.md#the-strict-setup-in-one-step)) with running the agent with the browser tool and without these:
 
 | Capability | Why it matters |
 | --- | --- |

@@ -20,6 +20,24 @@ Signing in is a write. A click, Enter, or `submit_form` in a form with exactly o
 
 With no configuration, reads and writes are allowed and irreversible actions ask.
 
+## The strict setup, in one step
+
+Most people shouldn't have to write this file. For tasks you don't fully trust, this is the setup the rest of this page builds toward:
+
+```sh
+foxpaw policy init --strict --allow github.com --allow '*.github.com' --ask mybank.example
+```
+
+It writes `"preset": "strict"` plus one site rule per flag into your config file (keeping its other settings; `--force` replaces an existing `policy`):
+
+- Everywhere: reads are allowed; writes and irreversible actions are denied. The agent can look at any page, but it can't type, click, or open pages anywhere you didn't name, which also limits where it could send what it read. (A link it clicks on a named site can still lead somewhere else; once there, it can read but not act.)
+- `--allow` sites: writes are allowed and irreversible actions ask.
+- `--ask` sites: every write asks, irreversible actions too. Use it for your bank and your email.
+
+Then give the agent the browser and nothing else ([lockdown.md](lockdown.md)); a shell gets around every rule here. Starting a browser (`launch`), handing a tab back (`release`), and leaving an empty tab are always allowed.
+
+`"preset"` sets the defaults; an explicit `"default"` key still overrides any class of it.
+
 ## Configuration
 
 The `policy` key in foxpaw's config file (`~/.config/foxpaw/config.json`; `FOXPAW_CONFIG` overrides):
@@ -48,7 +66,7 @@ Each of `read`, `write`, `irreversible` is `allow`, `ask`, or `deny`.
 
 For each class, the most specific site that sets it wins (origin, then exact host, then the longest wildcard); a site that leaves a class out falls through to the next match and finally to `default`. In the example, `pay.bank.example` asks for irreversible actions and still asks for writes (from `*.bank.example`).
 
-The decision uses the URL of the tab the call acts on. When the target element lives in an iframe, the iframe's URL counts too and the stricter decision wins: a `deny` for `*.evil.example` holds for an evil.example iframe on your bank's page, even if the bank itself is allowed. The prompt then names the iframe. `open` uses the URL being opened; `navigate` uses the stricter of the current page and the destination.
+The decision uses the URL of the tab the call acts on. When the target element lives in an iframe, the iframe's URL counts too and the stricter decision wins: a `deny` for `*.evil.example` holds for an evil.example iframe on your bank's page, even if the bank itself is allowed. The prompt then names the iframe. `open` uses the URL being opened; `navigate` uses the stricter of the current page and the destination (an empty tab such as `about:blank` doesn't count, so the agent can always leave one).
 
 The file is read on every call, so edits apply at once. If it can't be read or `policy` is invalid, every action is refused, and the refusal names the file, the setting, and what's wrong.
 

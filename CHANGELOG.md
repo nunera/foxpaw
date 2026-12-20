@@ -2,6 +2,26 @@
 
 All notable changes to foxpaw. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and foxpaw uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Before 1.0, a minor version (0.x.0) may break things and says how in its notes; patch versions (0.x.y) don't.
 
+## [0.5.0] - 2026-12-20
+
+Closes the gaps a review of 0.4.0 found: Firefox's open remote-control port, a hard-to-find safe setup, a leak in audit screenshots, and a setup prompt that pointed at `main`.
+
+### Changed
+
+- The broker keeps the browser's WebDriver BiDi session for as long as the browser runs, instead of letting go when its last client leaves. Firefox's remote-control port has no authentication and accepts any local process (other user accounts included) while no session is open; before, that was the case from the moment the last agent disconnected until the browser closed. The broker now exits when the browser does.
+- `foxpaw launch`, the tool's `launch` action, and `foxpaw ensure --launch` hand the new browser to the broker at once, and a broker that starts while a browser is listening opens the session immediately. The window at startup shrinks to the time between Firefox opening its port and the broker's `session.new`.
+- `navigate` from an empty tab (`about:blank`, a new-tab page) is judged by the destination alone; `launch` and `release` count as reads. Without this, a policy that denies writes by default couldn't leave a fresh tab or start a browser.
+- The README's agent setup prompt, and every link in `docs/agent-setup.md`, point at the release tag instead of `main`; the release workflow refuses a tag they don't name.
+
+### Added
+
+- `"preset": "strict"` in `policy`, and `foxpaw policy init --strict --allow SITE --ask SITE` to write it: read anywhere, change nothing except on the sites you name (irreversible actions still ask there; `--ask` sites ask for every write). [docs/policy.md](docs/policy.md#the-strict-setup-in-one-step)
+- "Before you hand it anything risky" in the README's Get started: the strict policy and the lockdown command, next to the install instructions instead of only under Safety. `docs/agent-setup.md` has agents offer both.
+
+### Fixed
+
+- Security: audit screenshots hide every password field and every field `fill_secret` filled while they're taken (a secret in an ordinary text field showed in the next action's screenshot), and are skipped when that isn't possible.
+
 ## [0.4.0] - 2026-12-20
 
 foxpaw is now for Firefox and other Gecko browsers. Zen keeps working exactly as before.
@@ -94,6 +114,7 @@ First tagged release.
 - `foxpaw launch`, plain WebDriver BiDi sessions on the broker's `/session`, Node and binary builds, and a Nix flake with a Home Manager module.
 - The scripted benchmark suite, an agent benchmark runner, and a NixOS VM test.
 
+[0.5.0]: https://github.com/nunera/foxpaw/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/nunera/foxpaw/compare/v0.3.6...v0.4.0
 [0.3.6]: https://github.com/nunera/foxpaw/compare/v0.3.5...v0.3.6
 [0.3.5]: https://github.com/nunera/foxpaw/compare/v0.3.4...v0.3.5

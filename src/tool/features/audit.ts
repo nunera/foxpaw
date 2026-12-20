@@ -6,6 +6,7 @@ import { readSettings } from '../../settings.ts';
 import { decide, loadPolicy } from '../../trust/policy.ts';
 import { AuditLog, auditConfig, auditDir, redactParams, scrub, type AuditEntry, type AuditResult, type AuditTarget, type Host } from '../../audit/log.ts';
 import type { ActionCall, ActionOutcome, Target, TargetDescription, ToolFeature, ToolRuntime } from '../core.ts';
+import type { SecretFields } from './secrets.ts';
 
 // Actions that change a page or a tab; with `screenshots: "writes"` they get before/after screenshots.
 const WRITE_ACTIONS: Record<string, true> = {
@@ -26,6 +27,8 @@ export type AuditOptions = {
   /** The parsed settings file; read from `env` when omitted. */
   settings?: Record<string, unknown>;
   now?: () => Date;
+  /** Fields `fill_secret` filled (shared with the secrets feature); hidden in screenshots like password fields. */
+  secretFields?: SecretFields;
 };
 
 type Pending = {
@@ -42,6 +45,45 @@ type Pending = {
 };
 
 const message = (error: unknown) => error instanceof Error ? error.message : String(error);
+
+// The masking runs in its own sandbox, out of reach of page script; what it changed is kept there to restore.
+const MASK_SANDBOX = 'foxpaw-audit';
+const MASK = `(selectors) => {
+  const elements = new Set(document.querySelectorAll('input[type=password]'));
+  for (const selector of selectors) {
+    let root = document; let element;
+    for (const part of selector.split('>>>').map((part) => part.trim())) { element = root.querySelector(part); if (!element) break; root = element.shadowRoot ?? element; }
+    if (element) elements.add(element);
+  }
+  const properties = ['color', 'caret-color', 'text-shadow'];
+  globalThis.foxpawMasked = [...elements].map((element) => {
+    const saved = properties.map((property) => [property, element.style.getPropertyValue(property), element.style.getPropertyPriority(property)]);
+    element.style.setProperty('color', 'transparent', 'important');
+    element.style.setProperty('caret-color', 'transparent', 'important');
+    element.style.setProperty('text-shadow', 'none', 'important');
+    return [element, saved];
+  });
+}`;
+const UNMASK = `() => {
+  for (const [element, saved] of globalThis.foxpawMasked ?? []) for (const [property, value, priority] of saved) {
+    if (value) element.style.setProperty(property, value, priority); else element.style.removeProperty(property);
+  }
+  delete globalThis.foxpawMasked;
+}`;
+const MASK_TIMEOUT_MS = 2_000;
+
+/** Hides the text of every password field, and of the fields at `selectors`, in one frame until unmaskFields. */
+async function maskFields(runtime: ToolRuntime, context: string, selectors: string[]): Promise<void> {
+  const result = await runtime.browser.bidi.command('script.callFunction', {
+    functionDeclaration: MASK, arguments: [{ type: 'array', value: selectors.map((value) => ({ type: 'string', value })) }],
+    target: { context, sandbox: MASK_SANDBOX }, awaitPromise: false,
+  }, MASK_TIMEOUT_MS);
+  if (result.type === 'exception') throw new Error('the page refused the masking script');
+}
+
+async function unmaskFields(runtime: ToolRuntime, context: string): Promise<void> {
+  await runtime.browser.bidi.command('script.callFunction', { functionDeclaration: UNMASK, target: { context, sandbox: MASK_SANDBOX }, awaitPromise: false }, MASK_TIMEOUT_MS).catch(() => undefined);
+}
 
 /**
  * Records every action (including refusals by earlier features) as one line of the audit log. Must run last: its
@@ -91,7 +133,24 @@ export function auditFeature(options: AuditOptions = {}): ToolFeature {
     if (!loaded.ok) return { skipped: 'the policy configuration is invalid' };
     const ruling = decide(loaded.policy, 'read', url);
     if (ruling.decision !== 'allow') return { skipped: `policy ${ruling.rule} says ${ruling.decision} for reads on ${ruling.site ?? 'this page'}` };
-    try { return { path: log.saveScreenshot(name, await runtime.browser.screenshot(contextId)) }; } catch (error) { return { skipped: message(error).slice(0, ERROR_LIMIT) }; }
+    // Password fields and fields a secret was filled into are hidden while the image is taken. If they can't be
+    // hidden, there is no image: a screenshot must never show a secret.
+    const fields = options.secretFields?.get(contextId) ?? [];
+    const frames = new Map<string, string[]>([[contextId, []]]);
+    for (const field of fields) frames.set(field.context, [...(frames.get(field.context) ?? []), field.selector]);
+    const masked: string[] = [];
+    try {
+      for (const [frame, selectors] of frames) {
+        await maskFields(runtime, frame, selectors);
+        masked.push(frame);
+      }
+    } catch (error) {
+      await Promise.all(masked.map((frame) => unmaskFields(runtime, frame)));
+      return { skipped: `password and secret fields could not be hidden: ${message(error).slice(0, ERROR_LIMIT)}` };
+    }
+    try { return { path: log.saveScreenshot(name, await runtime.browser.screenshot(contextId)) }; } catch (error) { return { skipped: message(error).slice(0, ERROR_LIMIT) }; } finally {
+      await Promise.all(masked.map((frame) => unmaskFields(runtime, frame)));
+    }
   };
 
   const summarize = (details: Record<string, unknown>, action: string, removed: string[]): AuditResult => {

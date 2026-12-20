@@ -48,7 +48,9 @@ The `audit` key in foxpaw's config file (`~/.config/foxpaw/config.json`; `FOXPAW
 - `screenshots`: `none`, `writes` (default: a screenshot before and after every action that can change a page: navigate, reload, history, clicks, drag, pointer, fill, type, press, select, check, their `_many` forms, batch, submit_form, upload, dialog, close, fill_secret), or `all` (every action on a tab).
 - `retainDays` (default `30`): day files and screenshot folders older than this are deleted when a tool instance starts.
 
-A screenshot is skipped, with the reason in `screenshots.beforeSkipped`/`afterSkipped`, when a page dialog is open, when your [policy](policy.md) doesn't allow reads on the page outright (`ask` or `deny`; the audit never asks you for a screenshot), when the tab is gone, or around `fill_secret` (the secret could be visible).
+A screenshot is skipped, with the reason in `screenshots.beforeSkipped`/`afterSkipped`, when a page dialog is open, when your [policy](policy.md) doesn't allow reads on the page outright (`ask` or `deny`; the audit never asks you for a screenshot), when the tab is gone, or around `fill_secret` itself.
+
+Screenshots show whatever is on the page, so two kinds of field are hidden while each one is taken: every password field, and every field `fill_secret` filled on that page (an API key or a one-time code in an ordinary text box would otherwise appear in the next action's screenshot). Their text is made transparent for the moment of the capture, from a script sandbox page script can't reach, and restored right after. If that can't be done, the screenshot is skipped and says why. Anything else on the page (an account number, an email) is recorded as it appears; set `"screenshots": "none"` if that's too much.
 
 ## foxpaw log
 

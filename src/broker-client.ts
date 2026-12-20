@@ -203,6 +203,15 @@ export class BrokerBidiClient {
   }
 }
 
+/**
+ * Has the broker (starting one if needed) open the browser's WebDriver BiDi session now. Firefox's remote-control
+ * port accepts any local process until a session is open; the broker then keeps it for as long as the browser runs.
+ */
+export async function attachBroker(url: string = BROKER_URL): Promise<void> {
+  const client = new BrokerBidiClient(url);
+  try { await client.sessionInfo(); } finally { await client.close(); }
+}
+
 export type BrokerRequests = Pick<BrokerBidiClient, 'request'>;
 /** The broker's own requests, when `bidi` goes through the broker (features that need them are inert otherwise). */
 export function brokerRequests(bidi: object): BrokerRequests | undefined {

@@ -16,7 +16,7 @@ While paused, the broker does not send input, navigation, tab creation or closin
 
 The agent is told: an action that starts while paused waits up to its `timeoutMs` (at most 30 s) for you to resume, then fails with `paused: true` and a note to wait or ask you instead of retrying. An action the pause caught halfway reports the same, and says part of it may have run.
 
-The pause belongs to the running broker. It ends with it, which happens when the last agent disconnects. `foxpaw pause` never starts a broker: with no agent connected there is nothing to pause.
+The pause belongs to the running broker, which lives as long as the browser it holds. `foxpaw pause` never starts a broker: with none running there is nothing to pause.
 
 The hotkey only counts real key presses (`isTrusted`), so a page cannot pause or resume the agent by faking one. It is installed with the overlay below, so it works in agent-controlled tabs only.
 

@@ -3,7 +3,7 @@ import type { Host } from '../../audit/log.ts';
 import type { Approver } from '../../trust/approve.ts';
 import { auditFeature } from './audit.ts';
 import { policyFeature } from './policy.ts';
-import { secretsFeature } from './secrets.ts';
+import { secretsFeature, type SecretFields } from './secrets.ts';
 import { downloadsFeature } from './downloads.ts';
 import { marksFeature } from './marks.ts';
 import { PageHandles } from './page-model.ts';
@@ -26,6 +26,8 @@ export type FeatureOptions = {
 export function defaultFeatures(options: FeatureOptions = {}): ToolFeature[] {
   // Snapshot and marks hand out the same handles for the same elements.
   const handles = new PageHandles();
+  // The audit hides the fields secrets filled in its screenshots.
+  const secretFields: SecretFields = new Map();
   return [
     // 1. pause (human loop): waits out (or reports) the user's pause before anything else runs.
     pauseFeature(),
@@ -33,7 +35,7 @@ export function defaultFeatures(options: FeatureOptions = {}): ToolFeature[] {
     leasesFeature({ host: options.host }),
     // 3. secrets (trust): fill_secret, secret-mode refusals, redaction of every later result. Before policy, so a
     //    call secret mode refuses never prompts the user first.
-    secretsFeature(),
+    secretsFeature({ fields: secretFields }),
     // 4. policy (trust): refuses or asks before anything reaches the page.
     policyFeature(options.hostApprover ? { approval: { host: options.hostApprover } } : {}),
     // 5. spaces (human loop): `open` puts this session's tabs in a container of their own, when enabled.
@@ -43,6 +45,6 @@ export function defaultFeatures(options: FeatureOptions = {}): ToolFeature[] {
     marksFeature(handles),
     downloadsFeature(),
     // 7. audit: last, records what actually happened (and what the features above refused).
-    auditFeature({ host: options.host }),
+    auditFeature({ host: options.host, secretFields }),
   ];
 }
